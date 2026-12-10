@@ -1,0 +1,1039 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:googleapis/drive/v3.dart' as drive;
+import 'package:material_ui/material_ui.dart';
+import 'package:qr_flutter/qr_flutter.dart';
+
+import '../../core/app_state.dart';
+import '../../core/config.dart';
+import '../../core/db.dart';
+import '../../core/models.dart';
+import '../scope.dart';
+import '../theme.dart';
+import '../widgets.dart';
+
+const _idle = Duration(minutes: 2);
+
+/// The hidden IT Support console. Closes after 2 minutes without use.
+class ItConsole extends StatefulWidget {
+  const ItConsole({super.key});
+  @override
+  State<ItConsole> createState() => _ItConsoleState();
+}
+
+class _ItConsoleState extends State<ItConsole> {
+  String tab = 'accounts';
+  DateTime _last = DateTime.now();
+  Timer? _tick;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) return;
+      if (DateTime.now().difference(_last) >= _idle) {
+        _tick?.cancel();
+        Navigator.of(context).pop();
+        AppScope.read(context).say('IT Support closed after 2 minutes without use.');
+      } else {
+        setState(() {});
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
+  }
+
+  void _touch() => _last = DateTime.now();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final left = _idle - DateTime.now().difference(_last);
+    final pending = app.users.where((u) => u.s('role') == Role.pending).length;
+    final tabs = [
+      ('accounts', 'Accounts', Icons.group_outlined, pending),
+      ('join', 'Join code', Icons.qr_code_2, 0),
+      ('code', 'IT code', Icons.pin_outlined, 0),
+      ('move', 'Move storage', Icons.drive_file_move_outline, 0),
+      ('backups', 'Backups', Icons.backup_outlined, 0),
+      ('logs', 'Sync and error logs', Icons.receipt_long_outlined, app.logs.where((l) => l.s('level') == 'error' && daysSince(l.i('at')) < 1).length),
+      ('replaced', 'Replaced result files', Icons.history, 0),
+      ('fix', 'Fix a record', Icons.build_outlined, 0),
+    ];
+    final body = switch (tab) {
+      'accounts' => const _Accounts(),
+      'join' => const _Join(),
+      'code' => const _Code(),
+      'move' => const _Move(),
+      'backups' => const _Backups(),
+      'logs' => const _Logs(),
+      'replaced' => const _Replaced(),
+      _ => const _Fix(),
+    };
+    return Listener(
+      onPointerDown: (_) => _touch(),
+      onPointerHover: (_) => _touch(),
+      onPointerSignal: (_) => _touch(),
+      child: Focus(
+        onKeyEvent: (_, _) {
+          _touch();
+          return KeyEventResult.ignored;
+        },
+        child: Scaffold(
+          body: Column(
+            children: [
+              Container(
+                color: C.header,
+                padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                child: Row(
+                  children: [
+                    const Icon(Icons.shield_outlined, color: Color(0xFF9FE3D6)),
+                    const SizedBox(width: 10),
+                    const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'ChemTrace · IT Support',
+                          style: TextStyle(color: C.bg, fontSize: 17, fontWeight: FontWeight.w700),
+                        ),
+                        Text('Hidden role. Not shown in any user list.', style: TextStyle(color: C.headerMuted, fontSize: 12)),
+                      ],
+                    ),
+                    const Spacer(),
+                    Text(
+                      'Locks in ${left.inMinutes}:${(left.inSeconds % 60).toString().padLeft(2, '0')} without use',
+                      style: const TextStyle(color: C.headerMuted, fontSize: 12),
+                    ),
+                    const SizedBox(width: 12),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: C.bg,
+                        side: const BorderSide(color: C.headerLine),
+                      ),
+                      onPressed: () => Navigator.of(context).pop(),
+                      icon: const Icon(Icons.lock_outline, size: 18),
+                      label: const Text('Lock and leave'),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Container(
+                      width: 240,
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        border: Border(right: BorderSide(color: C.line)),
+                      ),
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        children: [
+                          for (final (id, text, icon, badge) in tabs)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Material(
+                                color: tab == id ? C.tealSoft : Colors.transparent,
+                                borderRadius: BorderRadius.circular(10),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(10),
+                                  onTap: () => setState(() => tab = id),
+                                  child: Container(
+                                    constraints: const BoxConstraints(minHeight: 44),
+                                    padding: const EdgeInsets.symmetric(horizontal: 12),
+                                    child: Row(
+                                      children: [
+                                        Icon(icon, size: 20, color: tab == id ? C.tealDark : C.ink2),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Text(
+                                            text,
+                                            style: TextStyle(fontWeight: tab == id ? FontWeight.w700 : FontWeight.w400, color: tab == id ? C.tealDark : C.ink2),
+                                          ),
+                                        ),
+                                        if (badge > 0)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+                                            decoration: BoxDecoration(color: C.amber, borderRadius: BorderRadius.circular(10)),
+                                            child: Text(
+                                              '$badge',
+                                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(32, 26, 32, 60),
+                        child: KeyedSubtree(
+                          key: ValueKey(tab),
+                          child: FadeUp(child: body),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ---------- Accounts ----------
+
+class _Accounts extends StatefulWidget {
+  const _Accounts();
+  @override
+  State<_Accounts> createState() => _AccountsState();
+}
+
+class _AccountsState extends State<_Accounts> {
+  final Map<String, String> _pick = {};
+  String? _moving;
+  final _newEmail = TextEditingController();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final pending = app.users.where((u) => u.s('role') == Role.pending).toList()..sort((a, b) => a.i('joined_at').compareTo(b.i('joined_at')));
+    final others = app.users.where((u) => u.s('role') != Role.pending).toList()..sort((a, b) => app.nameOf(a.id).compareTo(app.nameOf(b.id)));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('Accounts', style: h1),
+        gap(16),
+        Panel(
+          border: pending.isEmpty ? null : Border.all(color: C.warnLine, width: 2),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Expanded(child: Text('Waiting for a role', style: h2)),
+                  Pill('${pending.length}', pending.isEmpty ? Tone.grey : Tone.orange),
+                ],
+              ),
+              gap(4),
+              const Text('These people signed in for the first time. They see a waiting screen until you give them a role.', style: small),
+              if (pending.isEmpty) const Empty('Nobody is waiting.'),
+              for (final u in pending)
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  decoration: const BoxDecoration(
+                    border: Border(top: BorderSide(color: C.line2)),
+                  ),
+                  child: Row(
+                    children: [
+                      Avatar(app.nameOf(u.id)),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(app.nameOf(u.id), style: const TextStyle(fontWeight: FontWeight.w700)),
+                            Text('${u.s('email')} · signed in ${ago(u.i('joined_at'))}${u.s('device').isEmpty ? '' : ' on ${u.s('device')}'}', style: tiny),
+                          ],
+                        ),
+                      ),
+                      Select<String>(
+                        width: 210,
+                        value: _pick[u.id] ?? Role.student,
+                        items: [for (final r in Role.assignable) (r, Role.label(r))],
+                        onChanged: (v) => setState(() => _pick[u.id] = v ?? Role.student),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(onPressed: () => app.setRole(u, _pick[u.id] ?? Role.student), child: const Text('Give role')),
+                      const SizedBox(width: 4),
+                      TextButton(
+                        style: TextButton.styleFrom(foregroundColor: C.red),
+                        onPressed: () => app.setRole(u, Role.declined),
+                        child: const Text('Not from the lab'),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        gap(16),
+        if (_moving != null) ...[
+          Panel(
+            border: Border.all(color: C.teal, width: 2),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('New Google email for ${app.nameOf(_moving!)}', style: h2),
+                const Text('Samples, results, documents and history stay with the profile. Only the sign-in changes.', style: small),
+                gap(10),
+                TextField(
+                  controller: _newEmail,
+                  decoration: const InputDecoration(hintText: 'new.address@gmail.com'),
+                ),
+                gap(10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(onPressed: () => setState(() => _moving = null), child: const Text('Cancel')),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: () async {
+                        final e = _newEmail.text.trim().toLowerCase();
+                        if (!e.contains('@')) return;
+                        final u = app.user(_moving!);
+                        if (u != null) await app.fixRecord('users', u.id, {'email': e}, 'Google email changed from ${u.s('email')}');
+                        setState(() => _moving = null);
+                      },
+                      child: const Text('Move profile to new email'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          gap(16),
+        ],
+        DataBox(
+          headers: const ['Person', 'Role', 'Google account', 'Account', 'Fix'],
+          flex: const [3, 3, 3, 2, 3],
+          rows: [
+            for (final u in others)
+              [
+                Text(app.nameOf(u.id), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                u.s('role') == Role.it
+                    ? const Text('IT Support', style: TextStyle(fontSize: 13))
+                    : Select<String>(
+                        value: u.s('role'),
+                        items: [
+                          for (final r in [...Role.assignable, Role.declined]) (r, Role.label(r)),
+                        ],
+                        onChanged: (v) => v == null || v == u.s('role') ? null : app.setRole(u, v),
+                      ),
+                Text(u.s('email'), style: const TextStyle(fontSize: 13)),
+                Pill(u.s('state') == 'disabled' ? 'Locked' : 'Active', u.s('state') == 'disabled' ? Tone.red : Tone.green, small: true),
+                Wrap(
+                  spacing: 4,
+                  children: [
+                    TextButton(
+                      style: TextButton.styleFrom(minimumSize: const Size(0, 32), foregroundColor: C.tealText),
+                      onPressed: () => setState(() {
+                        _moving = u.id;
+                        _newEmail.text = u.s('email');
+                      }),
+                      child: const Text('Change Google email', style: TextStyle(fontSize: 12)),
+                    ),
+                    if (u.s('role') != Role.it)
+                      TextButton(
+                        style: TextButton.styleFrom(minimumSize: const Size(0, 32), foregroundColor: u.s('state') == 'disabled' ? C.tealText : C.red),
+                        onPressed: () => app.fixRecord('users', u.id, {
+                          'state': u.s('state') == 'disabled' ? 'active' : 'disabled',
+                        }, u.s('state') == 'disabled' ? 'Unlocked' : 'Locked'),
+                        child: Text(u.s('state') == 'disabled' ? 'Unlock' : 'Lock', style: const TextStyle(fontSize: 12)),
+                      ),
+                  ],
+                ),
+              ],
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+// ---------- Join code ----------
+
+class _Join extends StatelessWidget {
+  const _Join();
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final code = app.currentJoinCode;
+    final exp = code == null ? null : JoinCode.expiry(code);
+    final valid = exp != null && exp.isAfter(DateTime.now());
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('Join code', style: h1),
+        gap(6),
+        Text(
+          BuildConfig.labJoinCode.isEmpty && BuildConfig.hasClient
+              ? 'New installs need this code once to find the lab. Send it to people privately (for example on WhatsApp), never in a public group. Anyone with the code can reach the lab’s files.'
+              : 'The lab’s settings are built into the app, so people normally just sign in. Use this only if an install can’t find the lab, for example after the Drive folder moves.',
+          style: small,
+        ),
+        gap(16),
+        Panel(
+          child: code == null || !valid
+              ? Row(
+                  children: [
+                    const Expanded(child: Text('There is no working join code right now.')),
+                    FilledButton(onPressed: app.makeJoinCode, child: const Text('Make a join code')),
+                  ],
+                )
+              : Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        border: Border.all(color: C.line),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: QrImageView(data: code, size: 200, errorCorrectionLevel: QrErrorCorrectLevel.L),
+                    ),
+                    const SizedBox(width: 20),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Text('Paste it on the sign-in screen (IT gave me a join code), or scan the QR code with the phone app.', style: small),
+                          gap(10),
+                          Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(color: C.bgTable, borderRadius: BorderRadius.circular(8)),
+                            child: Text('${code.substring(0, 24)}…', style: const TextStyle(fontFamily: 'Consolas', fontSize: 13)),
+                          ),
+                          gap(8),
+                          Text(
+                            'Works for 7 days · made ${day(int.tryParse(app.labSettings['join_made'] ?? '') ?? 0)} · people who use it still wait for you to give them a role',
+                            style: tiny,
+                          ),
+                          gap(12),
+                          Wrap(
+                            spacing: 10,
+                            children: [
+                              FilledButton.icon(
+                                onPressed: () {
+                                  Clipboard.setData(ClipboardData(text: code));
+                                  app.say('Join code copied.');
+                                },
+                                icon: const Icon(Icons.copy, size: 18),
+                                label: const Text('Copy code'),
+                              ),
+                              OutlinedButton(onPressed: app.makeJoinCode, child: const Text('Make a new code')),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+        gap(16),
+        const Text(
+          'Tip: to let people join with no code at all, add the code as the GitHub secret LAB_JOIN_CODE and build the installer again. It is baked into that build.',
+          style: tiny,
+        ),
+      ],
+    );
+  }
+}
+
+// ---------- IT code ----------
+
+class _Code extends StatefulWidget {
+  const _Code();
+  @override
+  State<_Code> createState() => _CodeState();
+}
+
+class _CodeState extends State<_Code> {
+  final _a = TextEditingController();
+  final _b = TextEditingController();
+  String? _err;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('IT code', style: h1),
+        gap(6),
+        const Text('Opens this console together with the IT Google account. 5 wrong tries lock it for 15 minutes.', style: small),
+        gap(16),
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Field(
+                'New IT code',
+                hint: 'At least 6 digits',
+                child: TextField(controller: _a, obscureText: true),
+              ),
+              gap(10),
+              Field('Type it again', child: TextField(controller: _b, obscureText: true)),
+              if (_err != null) ...[gap(8), Text(_err!, style: const TextStyle(color: C.red, fontSize: 13))],
+              gap(12),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton(
+                  onPressed: () async {
+                    final c = _a.text.trim();
+                    if (c.length < 6 || int.tryParse(c) == null) return setState(() => _err = 'Use at least 6 digits.');
+                    if (c != _b.text.trim()) return setState(() => _err = 'The two codes are different.');
+                    await app.changeItCode(c);
+                    _a.clear();
+                    _b.clear();
+                    setState(() => _err = null);
+                  },
+                  child: const Text('Change IT code'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------- Move storage ----------
+
+class _Move extends StatefulWidget {
+  const _Move();
+  @override
+  State<_Move> createState() => _MoveState();
+}
+
+class _MoveState extends State<_Move> {
+  int step = 1;
+  String target = 'folder';
+  final _name = TextEditingController(text: 'ChemTrace Lab Data ${DateTime.now().year}');
+  bool agree = false;
+  double pct = 0;
+  String status = '';
+  bool running = false;
+  bool done = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final lab = app.sync.lab;
+    final opts = [
+      ('folder', 'New folder in the same Drive', 'Copies everything into a fresh folder in ${lab?.accountEmail ?? 'the lab account'}', true),
+      ('google', 'Another Google account', 'Coming in a later version', false),
+      ('onedrive', 'Microsoft OneDrive', 'Coming in a later version', false),
+      ('s3', 'Amazon S3 or compatible', 'Coming in a later version', false),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('Move storage', style: h1),
+        gap(16),
+        Panel(
+          child: Row(
+            children: [
+              const Icon(Icons.folder_outlined, color: C.teal),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('Now using', style: tiny),
+                    Text('Google Drive · ${lab?.folderName ?? ''}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text(lab?.accountEmail ?? '', style: tiny),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        gap(16),
+        if (done)
+          Panel(
+            color: Tone.green.bg,
+            child: Text(
+              'Switched. Every computer moves to “${_name.text.trim()}” at its next sync. The old folder is left as it is, so you can still open it in Drive.',
+              style: TextStyle(color: Tone.green.fg, fontWeight: FontWeight.w600),
+            ),
+          )
+        else if (step == 1)
+          Panel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('Where should the lab’s data go?', style: h2),
+                gap(10),
+                RadioGroup<String>(
+                  groupValue: target,
+                  onChanged: (v) => setState(() => target = v ?? target),
+                  child: Column(
+                    children: [
+                      for (final (id, name, sub, on) in opts)
+                        Opacity(
+                          opacity: on ? 1 : .55,
+                          child: RadioListTile<String>(
+                            value: id,
+                            enabled: on,
+                            title: Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                            subtitle: Text(sub, style: tiny),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                gap(8),
+                Field('Name of the new folder', child: TextField(controller: _name)),
+                gap(12),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton(onPressed: () => setState(() => step = 2), child: const Text('Next: copy and switch')),
+                ),
+              ],
+            ),
+          )
+        else
+          Panel(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Switch every device to “${_name.text.trim()}”', style: h2),
+                gap(6),
+                const Text(
+                  'A backup is taken first. Then every file is copied and each computer moves over at its next sync. The old folder stays in Drive, so nothing is lost.',
+                  style: small,
+                ),
+                gap(12),
+                if (running || pct > 0) ...[
+                  LinearProgressIndicator(value: pct, minHeight: 8, borderRadius: BorderRadius.circular(4), color: C.teal, backgroundColor: C.line2),
+                  gap(6),
+                  Text('$status ${(pct * 100).round()}%', style: tiny),
+                  gap(12),
+                ],
+                CheckboxListTile(
+                  value: agree,
+                  onChanged: running ? null : (v) => setState(() => agree = v ?? false),
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text('I understand. Switch the whole lab.'),
+                ),
+                gap(8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(onPressed: running ? null : () => setState(() => step = 1), child: const Text('Back')),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: !agree || running
+                          ? null
+                          : () async {
+                              setState(() => running = true);
+                              final ok = await app.moveToNewFolder(_name.text.trim().isEmpty ? 'ChemTrace Lab Data (moved)' : _name.text.trim(), (p, s) {
+                                if (mounted) {
+                                  setState(() {
+                                    pct = p;
+                                    status = s;
+                                  });
+                                }
+                              });
+                              if (mounted) {
+                                setState(() {
+                                  running = false;
+                                  done = ok;
+                                });
+                              }
+                            },
+                      child: Text(running ? 'Working…' : 'Switch storage'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+// ---------- Backups ----------
+
+class _Backups extends StatefulWidget {
+  const _Backups();
+  @override
+  State<_Backups> createState() => _BackupsState();
+}
+
+class _BackupsState extends State<_Backups> {
+  List<drive.File>? list;
+  String? err;
+  drive.File? confirm;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    try {
+      final l = await AppScope.read(context).listBackups();
+      if (mounted) setState(() => list = l);
+    } catch (e) {
+      if (mounted) setState(() => err = 'Could not read the backups. Check the internet connection.');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final shown = (list ?? []).where((b) => (b.name ?? '').startsWith('backup-')).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Expanded(child: Text('Backups', style: h1)),
+            FilledButton.icon(
+              onPressed: () async {
+                await app.backupNow();
+                await _load();
+              },
+              icon: const Icon(Icons.backup_outlined, size: 18),
+              label: const Text('Back up now'),
+            ),
+          ],
+        ),
+        gap(6),
+        Text(
+          app.labSettings['daily_backup'] == '0'
+              ? 'Daily backups are off.'
+              : 'A backup is made every day by the first computer that syncs, and the last 30 are kept in the lab Drive folder (Backups).',
+          style: small,
+        ),
+        gap(16),
+        if (confirm != null) ...[
+          Panel(
+            border: Border.all(color: C.warnLine, width: 2),
+            color: C.warnBg,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Restore the backup from ${_dateOf(confirm!)}?', style: h2),
+                gap(4),
+                const Text('Every device returns to that day’s data at its next sync. A backup of today is made first, so this can be undone.', style: small),
+                gap(10),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(onPressed: () => setState(() => confirm = null), child: const Text('Cancel')),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: C.red),
+                      onPressed: () async {
+                        final b = confirm!;
+                        setState(() => confirm = null);
+                        await app.restoreBackup(b);
+                        await _load();
+                      },
+                      child: const Text('Restore this backup'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          gap(16),
+        ],
+        if (err != null)
+          Panel(
+            child: Text(err!, style: const TextStyle(color: C.red)),
+          ),
+        if (list == null && err == null)
+          const Center(
+            child: Padding(padding: EdgeInsets.all(20), child: CircularProgressIndicator()),
+          ),
+        if (list != null)
+          DataBox(
+            headers: const ['Backup', 'Size', 'Restore'],
+            flex: const [4, 2, 2],
+            rows: [
+              for (final b in shown)
+                [
+                  Text(_dateOf(b), style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                  Text(sizeText(int.tryParse(b.size ?? '') ?? 0), style: const TextStyle(fontSize: 13)),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: OutlinedButton(
+                      style: OutlinedButton.styleFrom(minimumSize: const Size(0, 34)),
+                      onPressed: () => setState(() => confirm = b),
+                      child: const Text('Restore'),
+                    ),
+                  ),
+                ],
+            ],
+          ),
+        if (list != null) ...[gap(8), Text('Showing ${shown.length} of 30.', style: tiny)],
+      ],
+    );
+  }
+
+  String _dateOf(drive.File b) => (b.name ?? '').replaceAll('backup-', '').replaceAll('.json', '');
+}
+
+// ---------- Logs ----------
+
+class _Logs extends StatelessWidget {
+  const _Logs();
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final errs = app.logs.where((l) => l.s('level') == 'error' && daysSince(l.i('at')) < 1).length;
+    final devName = {for (final d in app.devices) d.id: d.s('name')};
+    final recent = app.devices.where((d) => daysSince(d.i('last_sync')) < 30).toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('Sync and error logs', style: h1),
+        gap(16),
+        AutoGrid(
+          minWidth: 220,
+          children: [
+            Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Devices syncing', style: tiny),
+                  Text('${recent.length}', style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
+                  Text(
+                    '${recent.where((d) => d.s('platform') == 'windows').length} Windows · ${recent.where((d) => d.s('platform') == 'android').length} Android',
+                    style: tiny,
+                  ),
+                ],
+              ),
+            ),
+            Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('This computer last synced', style: tiny),
+                  Text(app.lastSync == null ? '—' : hm(app.lastSync!), style: const TextStyle(fontSize: 28, fontWeight: FontWeight.w700)),
+                  Text(app.syncError ?? 'No problems', style: tiny, maxLines: 2, overflow: TextOverflow.ellipsis),
+                ],
+              ),
+            ),
+            Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Problems today', style: tiny),
+                  Text(
+                    '$errs',
+                    style: TextStyle(fontSize: 28, fontWeight: FontWeight.w700, color: errs > 0 ? C.red : C.ink),
+                  ),
+                  const Text('sync and uploads', style: tiny),
+                ],
+              ),
+            ),
+          ],
+        ),
+        gap(16),
+        const Text('Devices', style: h2),
+        gap(8),
+        DataBox(
+          headers: const ['Device', 'Person', 'Last seen', 'Version'],
+          flex: const [3, 3, 2, 1],
+          rows: [
+            for (final d in app.devices.toList()..sort((a, b) => b.i('last_sync').compareTo(a.i('last_sync'))))
+              [
+                Text('${d.s('name')} (${d.s('platform')})', style: const TextStyle(fontSize: 13)),
+                Text(d.s('user_email'), style: const TextStyle(fontSize: 13)),
+                Text(ago(d.i('last_sync')), style: const TextStyle(fontSize: 13)),
+                Text(d.s('app_version'), style: const TextStyle(fontSize: 13)),
+              ],
+          ],
+        ),
+        gap(16),
+        const Text('Log', style: h2),
+        gap(8),
+        DataBox(
+          headers: const ['Time', 'Level', 'Device', 'What happened'],
+          flex: const [2, 1, 2, 6],
+          rows: [
+            for (final l in app.logs.take(100))
+              [
+                Text('${day(l.i('at'))} ${hm(DateTime.fromMillisecondsSinceEpoch(l.i('at')))}', style: const TextStyle(fontSize: 12)),
+                Pill(
+                  l.s('level'),
+                  l.s('level') == 'error'
+                      ? Tone.red
+                      : l.s('level') == 'warning'
+                      ? Tone.orange
+                      : Tone.grey,
+                  small: true,
+                ),
+                Text(devName[l.s('device')] ?? l.s('device'), style: const TextStyle(fontSize: 12)),
+                Text(l.s('message'), style: const TextStyle(fontSize: 12)),
+              ],
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+// ---------- Replaced result files ----------
+
+class _Replaced extends StatelessWidget {
+  const _Replaced();
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final rows = <(Rec, int, Map<String, dynamic>)>[];
+    for (final t in app.tests) {
+      final r = t.list('replaced_json');
+      for (var i = 0; i < r.length; i++) {
+        rows.add((t, i, Map<String, dynamic>.from(r[i] as Map)));
+      }
+    }
+    rows.sort((a, b) => ((b.$3['replaced_at'] as num?) ?? 0).compareTo((a.$3['replaced_at'] as num?) ?? 0));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('Replaced result files', style: h1),
+        gap(6),
+        const Text('When the mentor replaces a wrong result, the old file is kept here. Only Admin / Supervisor and IT can see it.', style: small),
+        gap(16),
+        if (rows.isEmpty)
+          const Panel(child: Empty('No result files have been replaced.'))
+        else
+          DataBox(
+            headers: const ['Old file', 'Sample · test', 'Replaced by', 'Action'],
+            flex: const [3, 4, 2, 3],
+            rows: [
+              for (final (t, i, f) in rows)
+                [
+                  Text('${f['n']}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                  Text('${app.sample(t.s('sample_id'))?.s('compound') ?? ''} · ${t.s('tech')}', style: const TextStyle(fontSize: 13)),
+                  Text('${app.nameOf('${f['replaced_by']}')} · ${day((f['replaced_at'] as num?)?.toInt() ?? 0)}', style: const TextStyle(fontSize: 12)),
+                  Wrap(
+                    spacing: 4,
+                    children: [
+                      TextButton(onPressed: () => app.openFile(f), child: const Text('Download')),
+                      TextButton(onPressed: () => app.putBack(t, i), child: const Text('Put back')),
+                    ],
+                  ),
+                ],
+            ],
+          ),
+      ],
+    );
+  }
+}
+
+// ---------- Fix a record ----------
+
+class _Fix extends StatefulWidget {
+  const _Fix();
+  @override
+  State<_Fix> createState() => _FixState();
+}
+
+class _FixState extends State<_Fix> {
+  String? sampleId;
+  final _name = TextEditingController();
+  String? owner;
+  final Map<String, int> stage = {};
+  final _reason = TextEditingController();
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final s = app.sample(sampleId);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('Fix a record', style: h1),
+        gap(6),
+        const Text('Correct a sample that was saved wrongly. Every fix is logged with your reason.', style: small),
+        gap(16),
+        Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Field(
+                'Sample',
+                child: Select<String>(
+                  value: sampleId,
+                  items: [for (final x in app.samples) (x.id, '${x.s('compound')} · ${app.nameOf(x.s('owner_id'))}')],
+                  onChanged: (v) => setState(() {
+                    sampleId = v;
+                    final x = app.sample(v);
+                    _name.text = x?.s('compound') ?? '';
+                    owner = x?.s('owner_id');
+                    stage.clear();
+                  }),
+                ),
+              ),
+              if (s != null) ...[
+                gap(6),
+                Text('Created ${day(s.i('created_at'))} by ${app.nameOf(s.s('owner_id'))}', style: tiny),
+                gap(12),
+                Field('Sample name', child: TextField(controller: _name)),
+                gap(12),
+                Field(
+                  'Owner',
+                  child: Select<String>(
+                    value: owner,
+                    items: [for (final u in app.scholars) (u.id, app.nameOf(u.id))],
+                    onChanged: (v) => setState(() => owner = v),
+                  ),
+                ),
+                gap(12),
+                for (final t in app.testsOf(s.id))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Row(
+                      children: [
+                        SizedBox(width: 160, child: Text('${t.s('tech')} stage', style: label)),
+                        Select<int>(
+                          width: 220,
+                          value: stage[t.id] ?? t.i('stage'),
+                          items: [for (var i = 0; i < kStages.length; i++) (i, kStages[i])],
+                          onChanged: (v) => setState(() => stage[t.id] = v ?? t.i('stage')),
+                        ),
+                      ],
+                    ),
+                  ),
+                gap(8),
+                Field('Reason for the change', child: TextField(controller: _reason)),
+                gap(12),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton(
+                    onPressed: () async {
+                      if (_reason.text.trim().isEmpty) {
+                        app.say('Write a reason first. It goes in the log.');
+                        return;
+                      }
+                      await app.fixRecord('samples', s.id, {'compound': _name.text.trim(), 'owner_id': owner ?? s.s('owner_id')}, _reason.text.trim());
+                      for (final e in stage.entries) {
+                        await app.fixRecord('tests', e.key, {'stage': e.value}, _reason.text.trim());
+                      }
+                      _reason.clear();
+                    },
+                    child: const Text('Save fix'),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}

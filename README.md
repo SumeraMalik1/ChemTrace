@@ -1,2 +1,79 @@
 # ChemTrace
-Chemistry Lab Sample and research management
+
+Samples, results, theses and articles for the Dr Farooq Warsi Physical Lab, GSCWU.
+One Flutter codebase: the Windows app comes first; the Android app follows from the same code.
+
+## What it does
+
+- **Students / scholars** submit samples (each with a short code and description), pick the tests,
+  follow each test on its own (with mentor → at laboratory → results), download results,
+  keep their thesis and article files with all versions, choose which results go into each,
+  set the status, ask for a supervisor review or a plagiarism report, and answer status requests.
+- **Mentors** send tests to laboratories (one at a time or all at once), upload the results the lab
+  emails back, replace a wrong file, attach plagiarism reports, keep the list of tests and labs,
+  and ask scholars for updates on the status board.
+- **Admin / Supervisor** sees everything, reviews theses and articles (comments and a marked file),
+  invites people and sets roles.
+- **IT Support** is hidden. Press **Ctrl+Shift+F12** or click the ChemTrace logo 7 times, then enter
+  the IT code while signed in with the lab IT Google account. 5 wrong codes lock it for 15 minutes;
+  it closes after 2 minutes without use. It gives roles to people waiting, makes the join code,
+  changes the IT code, moves storage to a new Drive folder, takes and restores backups,
+  shows sync logs and devices, puts back replaced result files, and fixes records.
+
+## How the data is stored
+
+Every computer keeps its own copy in a local SQLite database, so ChemTrace works offline.
+It keeps in step through one folder in the lab's Google Drive (the storage account):
+
+```
+ChemTrace Lab Data/
+  lab.json        lab details (and where the lab moved, if it did)
+  changes/        a small file per sync from each device; the newest edit of a row wins
+  Backups/        backup-YYYY-MM-DD.json, one a day, the last 30 are kept
+  files/          results/, docs/, attachments/, reviews/, plagiarism/
+```
+
+ChemTrace only asks Google for `drive.file`, so it can see only the files it made itself.
+
+## First run (IT Support)
+
+1. Install ChemTrace and open it.
+2. On the sign-in screen press **IT: set up ChemTrace →**.
+3. Sign in with the lab's Google storage account, choose **ChemTrace Lab Data** (new folder),
+   keep daily backups on, and choose an IT code of at least 6 digits.
+4. Open the IT console (Ctrl+Shift+F12), go to **Join code** and make one.
+   New installs paste it once on the sign-in screen (**IT gave me a join code**).
+   To skip that step for everyone, save it as the GitHub secret `LAB_JOIN_CODE` and build again.
+
+Everyone else installs ChemTrace, signs in with Google and waits on a short screen until IT Support
+(or the supervisor, under Users and roles) gives them a role.
+
+## Building the Windows installer
+
+The build runs only when started by hand.
+
+1. In GitHub open **Settings › Secrets and variables › Actions** and make sure these secrets exist:
+   - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`: from Google Cloud Console, an OAuth client of type
+     **Desktop app**.
+   - `LAB_JOIN_CODE` (optional): the join code from the IT console.
+2. Open **Actions › Build Windows app › Run workflow**, type a version number and press **Run workflow**.
+3. When it finishes, open the run and download **ChemTrace-Windows-<version>** under **Artifacts**.
+   It holds `ChemTrace-Setup-<version>.exe` (the installer) and a portable zip.
+
+In Google Cloud's OAuth consent screen, set the app to **In production**. While it is in Testing,
+Google signs everyone out after 7 days.
+
+## For developers
+
+```
+flutter pub get
+flutter analyze
+flutter test
+flutter run -d windows --dart-define=GOOGLE_CLIENT_ID=... --dart-define=GOOGLE_CLIENT_SECRET=...
+```
+
+Code map: `lib/core` (database, sign-in, app state and actions), `lib/sync` (Google Drive sync),
+`lib/ui` (screens). The approved design is the ChemTrace UI/UX design canvas.
+
+Not in this first version: push alerts on phones and desktop (alerts show inside the app for now),
+moving storage to another Google account, OneDrive or S3, backup passwords, and the Android build.

@@ -1,0 +1,93 @@
+# Builds the ChemTrace Windows installer.
+# Runs only when started by hand: GitHub › Actions › "Build Windows app" › Run workflow.
+# The installer appears under "Artifacts" at the bottom of the finished run.
+name: Build Windows app
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version number for this build (for example 1.0.1)
+        required: true
+        default: 1.0.0
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.50.2
+
+jobs:
+  check:
+    name: Check the code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  windows:
+    name: Build installer
+    needs: check
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Make sure the Google settings are saved as secrets
+        shell: pwsh
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+        run: |
+          if (-not $env:GOOGLE_CLIENT_ID -or -not $env:GOOGLE_CLIENT_SECRET) {
+            Write-Error "Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET under Settings > Secrets and variables > Actions, then run this again."
+            exit 1
+          }
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      - name: Build ChemTrace.exe
+        shell: pwsh
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          LAB_JOIN_CODE: ${{ secrets.LAB_JOIN_CODE }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          flutter build windows --release `
+            --build-name="$env:VERSION" `
+            --dart-define="GOOGLE_CLIENT_ID=$env:GOOGLE_CLIENT_ID" `
+            --dart-define="GOOGLE_CLIENT_SECRET=$env:GOOGLE_CLIENT_SECRET" `
+            --dart-define="LAB_JOIN_CODE=$env:LAB_JOIN_CODE" `
+            --dart-define="APP_VERSION=$env:VERSION"
+
+      - name: Make the installer
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & $iscc "/DMyAppVersion=$env:VERSION" windows\installer\chemtrace.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath "dist\ChemTrace-$env:VERSION-portable.zip"
+          Get-ChildItem dist
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ChemTrace-Windows-${{ inputs.version }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 30
