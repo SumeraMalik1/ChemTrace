@@ -309,6 +309,22 @@ class _DocDetailState extends State<DocDetail> {
                 name: '${versions[i]['n']}',
                 sub: 'v${i + 1} · ${day((versions[i]['at'] as num?)?.toInt() ?? 0)}',
                 onOpen: () => app.openFile(versions[i]),
+                trailing: [
+                  if (app.isAdmin)
+                    IconButton(
+                      tooltip: 'Delete this older version',
+                      icon: const Icon(Icons.delete_outline, size: 20, color: C.red),
+                      onPressed: () async {
+                        final ok = await _confirm(
+                          context,
+                          'Delete ${versions[i]['n']}?',
+                          'Version ${i + 1} is removed for good, from every computer and from the lab Drive. The newer versions stay.',
+                          'Delete',
+                        );
+                        if (ok) await app.deleteOldVersion(d, i);
+                      },
+                    ),
+                ],
               ),
         ],
       ),
@@ -689,6 +705,15 @@ class _DocDetailState extends State<DocDetail> {
           d.s('title'),
           sub: '$owner · ${d.s('kind')}',
           actions: [
+            if (mine || app.isAdmin)
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final t = await _askTitle(context, d.s('title'));
+                  if (t != null) await app.renameDoc(d, t);
+                },
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text('Change title'),
+              ),
             if (!app.isStudent && !_asking)
               OutlinedButton.icon(
                 onPressed: () => setState(() => _asking = true),
@@ -750,4 +775,43 @@ class _DocDetailState extends State<DocDetail> {
       ],
     );
   }
+}
+
+Future<bool> _confirm(BuildContext context, String title, String body, String action) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(title),
+      content: Text(body),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+        FilledButton(style: FilledButton.styleFrom(backgroundColor: C.red), onPressed: () => Navigator.pop(c, true), child: Text(action)),
+      ],
+    ),
+  );
+  return ok == true;
+}
+
+Future<String?> _askTitle(BuildContext context, String current) {
+  final ctl = TextEditingController(text: current);
+  return showDialog<String>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: const Text('Change title'),
+      content: SizedBox(
+        width: 520,
+        child: TextField(
+          controller: ctl,
+          autofocus: true,
+          maxLines: 3,
+          minLines: 1,
+          decoration: const InputDecoration(hintText: 'Title of the thesis or article'),
+        ),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(c, ctl.text), child: const Text('Save')),
+      ],
+    ),
+  );
 }

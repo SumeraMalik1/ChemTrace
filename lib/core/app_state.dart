@@ -1163,6 +1163,46 @@ class AppState extends ChangeNotifier {
     });
   }
 
+  /// Supervisor / IT: deletes an older version of a thesis or article file
+  /// for good (the newest one always stays).
+  Future<bool> deleteOldVersion(Rec d, int index) async {
+    if (!isAdmin) return false;
+    return guard(() async {
+      final versions = d.list('versions_json').cast<Map>().map((m) => Map<String, dynamic>.from(m)).toList();
+      if (index < 0 || index >= versions.length - 1) throw StateError('The newest version can’t be deleted.');
+      final v = versions.removeAt(index);
+      await db.save('docs', {'id': d.id, 'versions_json': versions});
+      await sync.log('warning', 'Old version ${v['n']} of "${d.s('title')}" deleted by ${identity?.email}');
+      await syncNow(quiet: true);
+      final key = v['k'];
+      if (key is String) await _deleteBlobs([key]);
+      say('Deleted ${v['n']}.');
+    });
+  }
+
+  /// The student (or a supervisor) changes a thesis or article title, as
+  /// often as needed. Status requests about it follow the new title.
+  Future<bool> renameDoc(Rec d, String title) async {
+    final t = title.trim();
+    if (t.isEmpty) {
+      say('Type a title.');
+      return false;
+    }
+    if (!(isAdmin || d.s('owner_id') == me?.id)) return false;
+    final old = d.s('title');
+    if (t == old) return true;
+    return guard(() async {
+      await db.save('docs', {'id': d.id, 'title': t});
+      for (final q in requests.where((q) => q.s('scholar_id') == d.s('owner_id') && q.s('item') == old)) {
+        await db.save('status_requests', {'id': q.id, 'item': t});
+      }
+      if (isStudent) {
+        await notifyRole(Role.supervisor, 'board', '${nameOf(d.s('owner_id'))} renamed "$old"', t, 'doc', ref: d.id);
+      }
+      say('Title changed.');
+    });
+  }
+
   Future<void> linkSample(Rec d, String sampleId) async {
     final ids = d.list('sample_ids_json').cast<String>().toList();
     if (ids.contains(sampleId)) return;
