@@ -15,8 +15,7 @@ import '../widgets.dart';
 /// The logo and lab name at the top of the sign-in screens on a phone.
 /// Tapping the logo 7 times opens IT Support.
 class _PhoneBrand extends StatefulWidget {
-  const _PhoneBrand({required this.labName});
-  final String labName;
+  const _PhoneBrand();
   @override
   State<_PhoneBrand> createState() => _PhoneBrandState();
 }
@@ -54,7 +53,7 @@ class _PhoneBrandState extends State<_PhoneBrand> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text('ChemTrace', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
-            Text(widget.labName, style: tiny),
+            const Text('From Sample to Scientific Publication', style: tiny),
           ],
         ),
       ),
@@ -145,10 +144,7 @@ class _Frame extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(32, 28, 32, 0),
-                    child: _PhoneBrand(labName: app.labName),
-                  ),
+                  Padding(padding: const EdgeInsets.fromLTRB(32, 28, 32, 0), child: const _PhoneBrand()),
                   Expanded(child: content),
                 ],
               ),

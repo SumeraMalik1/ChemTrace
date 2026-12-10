@@ -45,7 +45,10 @@ class Panel extends StatelessWidget {
     // A Material (not a coloured box) so list tiles inside show their ink.
     child: Material(
       color: color ?? Colors.white,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: (border ?? Border.all(color: C.line)).top),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: (border ?? Border.all(color: C.line)).top,
+      ),
       child: Padding(padding: padding, child: child),
     ),
   );

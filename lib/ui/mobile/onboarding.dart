@@ -73,7 +73,13 @@ class _OnboardingState extends State<Onboarding> {
                   const _Logo(),
                   const SizedBox(width: 10),
                   const Expanded(
-                    child: Text('ChemTrace', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('ChemTrace', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                        Text('From Sample to Scientific Publication', style: tiny, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      ],
+                    ),
                   ),
                   if (!last)
                     TextButton(
