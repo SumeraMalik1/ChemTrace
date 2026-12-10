@@ -312,7 +312,7 @@ class AppState extends ChangeNotifier {
     (GoogleIdentity, Map<String, dynamic>)? out;
     await guard(() async {
       final (who, creds) = await GoogleAuth.connectStorage(id);
-      out = (who, creds.toJson());
+      out = (who, credentialsJson(creds));
     });
     return out;
   }

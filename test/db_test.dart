@@ -1,4 +1,8 @@
+import 'dart:convert';
+
 import 'package:chemtrace/core/config.dart';
+import 'package:chemtrace/core/google.dart';
+import 'package:googleapis_auth/auth_io.dart';
 import 'package:chemtrace/core/db.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -77,5 +81,21 @@ void main() {
     expect(back.credentials['accessToken'], isNotNull);
     expect(() => JoinCode.read('hello'), throwsFormatException);
     expect(JoinCode.expiry(code)!.isAfter(DateTime.now().add(const Duration(days: 6))), isTrue);
+  });
+  test('Google sign-in credentials survive saving, join codes and reading back', () {
+    final creds = AccessCredentials(AccessToken('Bearer', 'token', DateTime.now().toUtc().add(const Duration(hours: 1))), 'refresh', [
+      'https://www.googleapis.com/auth/drive.file',
+    ]);
+    final json = credentialsJson(creds);
+    expect(json['accessToken'], isA<Map<String, dynamic>>());
+    final lab = LabConnection(folderId: 'f', folderName: 'n', credentials: json, accountEmail: 'a@b.c', clientId: 'id', clientSecret: 's');
+    // Saved on the device, then read back.
+    final saved = LabConnection.fromJson(jsonDecode(jsonEncode(lab.toJson())) as Map<String, dynamic>);
+    expect(AccessCredentials.fromJson(saved.credentials).refreshToken, 'refresh');
+    // Through a join code.
+    final joined = JoinCode.read(JoinCode.make(lab));
+    expect(AccessCredentials.fromJson(joined.credentials).refreshToken, 'refresh');
+    // The storage client accepts it.
+    GoogleAuth.storageClient(joined, (_) {}).close();
   });
 }

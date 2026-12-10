@@ -7,6 +7,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'config.dart';
 
+/// Credentials as plain JSON data. AccessCredentials.toJson() keeps the
+/// AccessToken as an object, which breaks when read back without encoding.
+Map<String, dynamic> credentialsJson(AccessCredentials c) => jsonDecode(jsonEncode(c.toJson())) as Map<String, dynamic>;
+
 /// Someone who signed in with Google.
 class GoogleIdentity {
   GoogleIdentity(this.email, this.name);
@@ -75,7 +79,7 @@ class GoogleAuth {
   static AutoRefreshingAuthClient storageClient(LabConnection lab, void Function(AccessCredentials) onUpdate) {
     final id = clientId(lab: lab);
     if (id == null) throw StateError('ChemTrace was built without the lab Google client. Use a join code.');
-    final creds = AccessCredentials.fromJson(lab.credentials);
+    final creds = AccessCredentials.fromJson(jsonDecode(jsonEncode(lab.credentials)) as Map<String, dynamic>);
     final c = autoRefreshingClient(id, creds, http.Client());
     c.credentialUpdates.listen(onUpdate);
     return c;

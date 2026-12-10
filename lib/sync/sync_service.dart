@@ -57,7 +57,7 @@ class SyncService {
     if (c == null) throw StateError('This computer is not connected to the lab yet.');
     final client = GoogleAuth.storageClient(c, (creds) {
       if (identical(c, lab)) {
-        lab = c.copyWith(credentials: creds.toJson());
+        lab = c.copyWith(credentials: credentialsJson(creds));
         db.setLocal('lab_connection', jsonEncode(lab!.toJson()));
       }
     });
