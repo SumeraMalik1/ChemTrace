@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:material_ui/material_ui.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/app_state.dart';
 import '../../core/config.dart';
@@ -57,13 +56,14 @@ class _ItConsoleState extends State<ItConsole> {
     final pending = app.users.where((u) => u.s('role') == Role.pending).length;
     final tabs = [
       ('accounts', 'Accounts', Icons.group_outlined, pending),
-      ('join', 'Join code', Icons.qr_code_2, 0),
+      ('join', 'Lab code and key', Icons.key_outlined, app.sync.labKeyNeedsUpgrade ? 1 : 0),
       ('code', 'IT code', Icons.pin_outlined, 0),
       ('move', 'Move storage', Icons.drive_file_move_outline, 0),
       ('backups', 'Backups', Icons.backup_outlined, 0),
       ('logs', 'Sync and error logs', Icons.receipt_long_outlined, app.logs.where((l) => l.s('level') == 'error' && daysSince(l.i('at')) < 1).length),
       ('replaced', 'Replaced result files', Icons.history, 0),
       ('fix', 'Fix a record', Icons.build_outlined, 0),
+      ('delete', 'Delete data', Icons.delete_forever_outlined, 0),
     ];
     final body = switch (tab) {
       'accounts' => const _Accounts(),
@@ -73,6 +73,7 @@ class _ItConsoleState extends State<ItConsole> {
       'backups' => const _Backups(),
       'logs' => const _Logs(),
       'replaced' => const _Replaced(),
+      'delete' => const _Delete(),
       _ => const _Fix(),
     };
     return Listener(
@@ -362,83 +363,80 @@ class _Join extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
-    final code = app.currentJoinCode;
-    final exp = code == null ? null : JoinCode.expiry(code);
-    final valid = exp != null && exp.isAfter(DateTime.now());
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text('Join code', style: h1),
+        const Text('Lab code and key', style: h1),
         gap(6),
-        Text(
-          BuildConfig.labJoinCode.isEmpty && BuildConfig.hasClient
-              ? 'New installs need this code once to find the lab. Send it to people privately (for example on WhatsApp), never in a public group. Anyone with the code can reach the lab’s files.'
-              : 'The lab’s settings are built into the app, so people normally just sign in. Use this only if an install can’t find the lab, for example after the Drive folder moves.',
+        const Text(
+          'People sign in with their own Google account. Students then get only their own private folder, once you add them. '
+          'Staff computers find the lab key by themselves.',
           style: small,
         ),
         gap(16),
         Panel(
-          child: code == null || !valid
-              ? Row(
-                  children: [
-                    const Expanded(child: Text('There is no working join code right now.')),
-                    FilledButton(onPressed: app.makeJoinCode, child: const Text('Make a join code')),
-                  ],
-                )
-              : Row(
+          child: Row(
+            children: [
+              Icon(app.sync.labKeyNeedsUpgrade ? Icons.warning_amber_rounded : Icons.verified_user_outlined, color: app.sync.labKeyNeedsUpgrade ? C.amber : C.teal),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: C.line),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: QrImageView(data: code, size: 200, errorCorrectionLevel: QrErrorCorrectLevel.L),
-                    ),
-                    const SizedBox(width: 20),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Paste it on the sign-in screen (IT gave me a join code), or scan the QR code with the phone app.', style: small),
-                          gap(10),
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(color: C.bgTable, borderRadius: BorderRadius.circular(8)),
-                            child: Text('${code.substring(0, 24)}…', style: const TextStyle(fontFamily: 'Consolas', fontSize: 13)),
-                          ),
-                          gap(8),
-                          Text(
-                            'Works for 7 days · made ${day(int.tryParse(app.labSettings['join_made'] ?? '') ?? 0)} · people who use it still wait for you to give them a role',
-                            style: tiny,
-                          ),
-                          gap(12),
-                          Wrap(
-                            spacing: 10,
-                            children: [
-                              FilledButton.icon(
-                                onPressed: () {
-                                  Clipboard.setData(ClipboardData(text: code));
-                                  app.say('Join code copied.');
-                                },
-                                icon: const Icon(Icons.copy, size: 18),
-                                label: const Text('Copy code'),
-                              ),
-                              OutlinedButton(onPressed: app.makeJoinCode, child: const Text('Make a new code')),
-                            ],
-                          ),
-                        ],
-                      ),
+                    Text(app.sync.labKeyNeedsUpgrade ? 'The lab key needs renewing' : 'The lab key is up to date', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text(
+                      app.sync.labKeyNeedsUpgrade
+                          ? 'Sign in once with ${app.sync.lab?.accountEmail ?? 'the lab storage account'}. Until then staff computers can’t open what students upload. The old key is switched off.'
+                          : 'Lab storage account: ${app.sync.lab?.accountEmail ?? ''}. Renewing switches off copies of the old key on other computers.',
+                      style: tiny,
                     ),
                   ],
                 ),
+              ),
+              const SizedBox(width: 12),
+              OutlinedButton(onPressed: app.renewLabKey, child: const Text('Renew lab key')),
+            ],
+          ),
         ),
         gap(16),
+        const Text('Lab code', style: h2),
+        gap(4),
         const Text(
-          'Tip: to let people join with no code at all, add the code as the GitHub secret LAB_JOIN_CODE and build the installer again. It is baked into that build.',
-          style: tiny,
+          'Give this code to new people (for example on WhatsApp). They sign in with their own Google account, type it, '
+          'and appear under Accounts › Waiting for a role. It keeps working until you change it. '
+          'You can also skip the code and add people by email.',
+          style: small,
         ),
+        gap(10),
+        Panel(
+          child: Row(
+            children: [
+              Expanded(
+                child: app.labCode == null
+                    ? const Text('There is no lab code yet.')
+                    : SelectableText(app.labCode!, style: const TextStyle(fontFamily: 'Consolas', fontSize: 28, fontWeight: FontWeight.w700, letterSpacing: 2)),
+              ),
+              if (app.labCode != null)
+                FilledButton.icon(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: app.labCode!));
+                    app.say('Lab code copied.');
+                  },
+                  icon: const Icon(Icons.copy, size: 18),
+                  label: const Text('Copy'),
+                ),
+              const SizedBox(width: 10),
+              OutlinedButton(onPressed: () => app.makeLabCode(), child: Text(app.labCode == null ? 'Make a code' : 'Change code')),
+            ],
+          ),
+        ),
+        if (BuildConfig.labEmail.isEmpty) ...[
+          gap(8),
+          const Text(
+            'This build can’t send join requests yet: add the GitHub secret LAB_EMAIL (the lab storage account’s Gmail) and build again. Until then, add people by email.',
+            style: TextStyle(color: C.red, fontSize: 13),
+          ),
+        ],
       ],
     );
   }
@@ -1030,6 +1028,269 @@ class _FixState extends State<_Fix> {
                   ),
                 ),
               ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------- Delete data ----------
+
+/// Asks the person to type [word] before a permanent delete.
+Future<bool> confirmTyped(
+  BuildContext context, {
+  required String title,
+  required String body,
+  String word = 'DELETE',
+  String action = 'Delete for good',
+}) async {
+  final c = TextEditingController();
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (context) => StatefulBuilder(
+      builder: (context, setState) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: Text(title),
+        content: SizedBox(
+          width: 440,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(body, style: small),
+              gap(10),
+              Text(
+                'This cannot be undone, except by restoring an older backup. Type $word to confirm.',
+                style: const TextStyle(fontSize: 13, color: C.red, fontWeight: FontWeight.w600),
+              ),
+              gap(10),
+              TextField(
+                controller: c,
+                autofocus: true,
+                onChanged: (_) => setState(() {}),
+                decoration: InputDecoration(hintText: word),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: C.red),
+            onPressed: c.text.trim() == word ? () => Navigator.pop(context, true) : null,
+            child: Text(action),
+          ),
+        ],
+      ),
+    ),
+  );
+  return ok == true;
+}
+
+class _Delete extends StatefulWidget {
+  const _Delete();
+  @override
+  State<_Delete> createState() => _DeleteState();
+}
+
+class _DeleteState extends State<_Delete> {
+  String table = 'samples';
+  final _q = TextEditingController();
+  bool people = false, lists = false, backups = false, busy = false;
+
+  static const kinds = [
+    ('samples', 'Samples (with their tests and result files)'),
+    ('tests', 'Single tests and their result files'),
+    ('docs', 'Theses and articles (with their files)'),
+    ('users', 'People (with everything they made)'),
+    ('labs', 'Laboratories'),
+    ('catalog', 'Test types'),
+    ('statuses', 'Work statuses'),
+    ('status_requests', 'Status requests'),
+  ];
+
+  List<(Rec, String, String)> _rows(AppState app) {
+    final out = <(Rec, String, String)>[];
+    switch (table) {
+      case 'samples':
+        for (final r in app.samples) {
+          out.add((r, r.s('compound'), '${app.nameOf(r.s('owner_id'))} · ${day(r.i('created_at'))}'));
+        }
+      case 'tests':
+        for (final r in app.tests) {
+          out.add((
+            r,
+            '${r.s('tech')} · ${app.sample(r.s('sample_id'))?.s('compound') ?? ''}',
+            '${kStages[r.i('stage').clamp(0, 2)]} · ${r.list('files_json').length} files',
+          ));
+        }
+      case 'docs':
+        for (final r in app.docs) {
+          out.add((r, r.s('title'), '${app.nameOf(r.s('owner_id'))} · ${r.s('kind')}'));
+        }
+      case 'users':
+        for (final r in app.users.where((u) => u.s('role') != Role.it)) {
+          out.add((r, app.nameOf(r.id), '${r.s('email')} · ${Role.label(r.s('role'))}'));
+        }
+      case 'labs':
+        for (final r in app.labs) {
+          out.add((r, r.s('name'), r.s('place')));
+        }
+      case 'catalog':
+        for (final r in app.catalog) {
+          out.add((r, r.s('name'), r.b('active') ? 'On the Submit form' : 'Removed from the form'));
+        }
+      case 'statuses':
+        for (final r in app.statuses) {
+          out.add((r, app.nameOf(r.id), r.s('text')));
+        }
+      case 'status_requests':
+        for (final r in app.requests) {
+          out.add((r, r.s('item'), '${app.nameOf(r.s('scholar_id'))} · ${day(r.i('at'))}'));
+        }
+    }
+    final q = _q.text.trim().toLowerCase();
+    return out.where((e) => q.isEmpty || '${e.$2} ${e.$3}'.toLowerCase().contains(q)).toList();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final rows = _rows(app);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('Delete data', style: h1),
+        gap(6),
+        const Text(
+          'Deletes for good, on every computer and in the lab Drive, including stored files. Use it to clear test entries. Every delete is written to the log.',
+          style: small,
+        ),
+        gap(16),
+        Wrap(
+          spacing: 12,
+          runSpacing: 10,
+          crossAxisAlignment: WrapCrossAlignment.end,
+          children: [
+            SizedBox(
+              width: 380,
+              child: Field(
+                'What to delete',
+                child: Select<String>(value: table, items: kinds, onChanged: (v) => setState(() => table = v ?? table)),
+              ),
+            ),
+            SizedBox(
+              width: 300,
+              child: Field(
+                'Search',
+                child: TextField(
+                  controller: _q,
+                  onChanged: (_) => setState(() {}),
+                  decoration: const InputDecoration(hintText: 'Name, email, title…'),
+                ),
+              ),
+            ),
+          ],
+        ),
+        gap(12),
+        if (rows.isEmpty)
+          const Panel(child: Empty('Nothing here.'))
+        else
+          DataBox(
+            headers: const ['Item', 'Details', ''],
+            flex: const [4, 4, 2],
+            rows: [
+              for (final (r, title, sub) in rows.take(300))
+                [
+                  Text(title, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                  Text(
+                    sub,
+                    style: const TextStyle(fontSize: 12, color: C.muted),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      style: TextButton.styleFrom(foregroundColor: C.red, minimumSize: const Size(0, 34)),
+                      onPressed: busy
+                          ? null
+                          : () async {
+                              final ok = await confirmTyped(context, title: 'Delete “$title”?', body: app.deleteSummary(table, r.id));
+                              if (!ok) return;
+                              setState(() => busy = true);
+                              await app.deleteForGood(table, r.id);
+                              if (mounted) setState(() => busy = false);
+                            },
+                      icon: const Icon(Icons.delete_outline, size: 18),
+                      label: const Text('Delete'),
+                    ),
+                  ),
+                ],
+            ],
+          ),
+        gap(28),
+        Panel(
+          border: Border.all(color: C.red, width: 1.5),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text('Reset the lab', style: h2),
+              gap(4),
+              const Text(
+                'Clears all samples, tests, results, theses and articles, statuses, requests, notifications, logs and every stored file. The IT account and lab settings stay.',
+                style: small,
+              ),
+              gap(8),
+              CheckboxListTile(
+                value: people,
+                onChanged: (v) => setState(() => people = v ?? false),
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Also remove all people (they sign in again and wait for a role)'),
+              ),
+              CheckboxListTile(
+                value: lists,
+                onChanged: (v) => setState(() => lists = v ?? false),
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Also remove the list of test types and laboratories'),
+              ),
+              CheckboxListTile(
+                value: backups,
+                onChanged: (v) => setState(() => backups = v ?? false),
+                controlAffinity: ListTileControlAffinity.leading,
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Also delete old backups (otherwise they can still bring the test data back)'),
+              ),
+              gap(8),
+              Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(backgroundColor: C.red),
+                  onPressed: busy
+                      ? null
+                      : () async {
+                          final ok = await confirmTyped(
+                            context,
+                            title: 'Reset the whole lab?',
+                            body: 'Every computer gets the empty lab at its next sync.',
+                            word: 'RESET',
+                            action: 'Reset the lab',
+                          );
+                          if (!ok) return;
+                          setState(() => busy = true);
+                          await app.resetLab(people: people, lists: lists, backups: backups);
+                          if (mounted) setState(() => busy = false);
+                        },
+                  icon: busy
+                      ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.restart_alt, size: 18),
+                  label: const Text('Reset the lab'),
+                ),
+              ),
             ],
           ),
         ),

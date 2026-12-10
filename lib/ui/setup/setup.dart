@@ -1,12 +1,64 @@
+import 'dart:io';
+
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_state.dart';
 import '../../core/config.dart';
 import '../../core/google.dart';
+import '../it/it_unlock.dart';
 import '../scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
+
+/// The logo and lab name at the top of the sign-in screens on a phone.
+/// Tapping the logo 7 times opens IT Support.
+class _PhoneBrand extends StatefulWidget {
+  const _PhoneBrand();
+  @override
+  State<_PhoneBrand> createState() => _PhoneBrandState();
+}
+
+class _PhoneBrandState extends State<_PhoneBrand> {
+  int _taps = 0;
+  DateTime _last = DateTime(2000);
+
+  void _tap() {
+    final now = DateTime.now();
+    _taps = now.difference(_last).inMilliseconds > 2500 ? 1 : _taps + 1;
+    _last = now;
+    if (_taps >= 7) {
+      _taps = 0;
+      openItUnlock(context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      GestureDetector(
+        key: const ValueKey('signin-logo'),
+        onTap: _tap,
+        child: Container(
+          width: 48,
+          height: 48,
+          decoration: BoxDecoration(color: C.teal, borderRadius: BorderRadius.circular(14)),
+          child: const Icon(Icons.science_outlined, color: Colors.white, size: 28),
+        ),
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('ChemTrace', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+            const Text('From Sample to Scientific Publication', style: tiny),
+          ],
+        ),
+      ),
+    ],
+  );
+}
 
 /// Two-panel frame used by sign-in, waiting and setup screens.
 class _Frame extends StatelessWidget {
@@ -16,7 +68,6 @@ class _Frame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final app = AppScope.of(context);
     final brand = Container(
       color: C.header,
       padding: const EdgeInsets.all(40),
@@ -40,7 +91,7 @@ class _Frame extends StatelessWidget {
                       'ChemTrace',
                       style: TextStyle(color: C.bg, fontSize: 22, fontWeight: FontWeight.w700),
                     ),
-                    Text(app.labName, style: const TextStyle(color: C.headerMuted, fontSize: 12)),
+                    Text(BuildConfig.tagline, style: const TextStyle(color: C.headerMuted, fontSize: 12)),
                   ],
                 ),
               ),
@@ -70,7 +121,7 @@ class _Frame extends StatelessWidget {
               ),
             ),
           const Spacer(),
-          Text('Version ${BuildConfig.appVersion} · Windows', style: const TextStyle(color: C.headerMuted, fontSize: 12)),
+          Text('Version ${BuildConfig.appVersion} · ${Platform.isAndroid ? 'Android' : 'Windows'}', style: const TextStyle(color: C.headerMuted, fontSize: 12)),
         ],
       ),
     );
@@ -86,6 +137,17 @@ class _Frame extends StatelessWidget {
               ),
             ),
           );
+          if (c.maxWidth < 600) {
+            return SafeArea(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(padding: const EdgeInsets.fromLTRB(32, 28, 32, 0), child: const _PhoneBrand()),
+                  Expanded(child: content),
+                ],
+              ),
+            );
+          }
           if (c.maxWidth < 900) return content;
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -108,27 +170,50 @@ class SignInScreen extends StatefulWidget {
 }
 
 class _SignInScreenState extends State<SignInScreen> {
-  bool _join = false;
   bool _busy = false;
   final _code = TextEditingController();
+
+  Future<void> _send(AppState app) async {
+    if (_code.text.trim().isEmpty) return;
+    setState(() => _busy = true);
+    final ok = await app.requestToJoin(_code.text);
+    if (mounted) setState(() => _busy = false);
+    if (ok) _code.clear();
+  }
 
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
-    final showJoin = _join || widget.needLab;
     return _Frame(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(widget.needLab ? 'Connect to the lab' : 'Welcome', style: h1),
+          Text(widget.needLab ? 'Almost there' : 'Welcome', style: h1),
           gap(6),
           Text(
             widget.needLab
-                ? 'Hi ${app.identity?.name.split(' ').first ?? ''}, ChemTrace can’t find the lab on this computer yet. Paste the join code IT Support gave you.'
+                ? 'Hi ${app.identity?.name.split(' ').first ?? ''}, ChemTrace can’t find your lab folder yet. Ask your supervisor or IT Support to add ${app.identity?.email ?? 'your Google email'} to ChemTrace. This screen checks again every 2 minutes.'
                 : 'Sign in with the Google account your supervisor added.',
             style: const TextStyle(color: C.muted, fontSize: 15),
           ),
           gap(24),
+          if (widget.needLab) ...[
+            Row(
+              children: [
+                FilledButton(
+                  onPressed: _busy
+                      ? null
+                      : () async {
+                          setState(() => _busy = true);
+                          await app.checkForRole();
+                          if (mounted) setState(() => _busy = false);
+                        },
+                  child: Text(_busy ? 'Checking…' : 'Check again'),
+                ),
+              ],
+            ),
+            gap(20),
+          ],
           if (!widget.needLab) ...[
             SizedBox(
               height: 50,
@@ -153,59 +238,69 @@ class _SignInScreenState extends State<SignInScreen> {
                       style: TextStyle(color: Color(0xFF4285F4), fontWeight: FontWeight.w800, fontSize: 20),
                     ),
                     const SizedBox(width: 12),
-                    Text(_busy ? 'Finish signing in in your browser…' : 'Sign in with Google', style: const TextStyle(fontSize: 15)),
+                    Text(
+                      _busy ? (Platform.isAndroid ? 'Signing in…' : 'Finish signing in in your browser…') : 'Sign in with Google',
+                      style: const TextStyle(fontSize: 15),
+                    ),
                   ],
                 ),
               ),
             ),
             gap(10),
-            const Text('Your browser opens so you can sign in. Then come back here.', style: tiny, textAlign: TextAlign.center),
+            Text(
+              Platform.isAndroid ? 'Pick your Google account on the next screen.' : 'Your browser opens so you can sign in. Then come back here.',
+              style: tiny,
+              textAlign: TextAlign.center,
+            ),
+            gap(14),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: C.warnBg, border: Border.all(color: C.warnLine), borderRadius: BorderRadius.circular(10)),
+              child: const Text(
+                'Google may say it hasn’t verified ChemTrace. That is expected for a lab app: press Advanced, then Go to ChemTrace, '
+                'and allow Google Drive. ChemTrace only opens the lab folders shared with you.',
+                style: small,
+              ),
+            ),
             gap(20),
             const Text('Forgot it, or locked out? Ask IT Support. They can move your profile to a new Google email.', style: small),
             gap(20),
           ],
-          if (!showJoin)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                style: TextButton.styleFrom(foregroundColor: C.tealText),
-                onPressed: () => setState(() => _join = true),
-                icon: const Icon(Icons.vpn_key_outlined, size: 18),
-                label: const Text('IT gave me a join code'),
-              ),
-            )
-          else
-            FadeUp(
-              child: Panel(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Field(
-                      'Join code',
-                      hint: 'Only needed if ChemTrace says it can’t find the lab',
-                      child: TextField(
-                        controller: _code,
-                        maxLines: 3,
-                        decoration: const InputDecoration(hintText: 'CT1-…'),
+          if (widget.needLab)
+            Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('Have a lab code?', style: TextStyle(fontWeight: FontWeight.w700)),
+                  gap(4),
+                  const Text('Type the code IT Support or your supervisor gave you, like 5Ar8-34A8, to ask to join.', style: small),
+                  gap(10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _code,
+                          textCapitalization: TextCapitalization.none,
+                          decoration: const InputDecoration(hintText: 'Lab code'),
+                          onSubmitted: (_) => _send(app),
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 10),
+                      FilledButton(onPressed: _busy ? null : () => _send(app), child: const Text('Send')),
+                    ],
+                  ),
+                  if (app.joinRequestedAt != null) ...[
                     gap(10),
-                    FilledButton(
-                      onPressed: () async {
-                        final ok = await app.useJoinCode(_code.text);
-                        if (ok && mounted) {
-                          setState(() => _join = false);
-                          app.say(app.identity == null ? 'Connected to the lab. Now sign in with Google.' : 'Connected to the lab.');
-                        }
-                      },
-                      child: const Text('Connect to the lab'),
+                    Text(
+                      'Request sent ${day(app.joinRequestedAt!.millisecondsSinceEpoch)} at ${hm(app.joinRequestedAt!)}. Waiting for IT Support to give you a role.',
+                      style: const TextStyle(color: C.tealText, fontSize: 13, fontWeight: FontWeight.w600),
                     ),
                   ],
-                ),
+                ],
               ),
             ),
           if (widget.needLab) ...[gap(16), TextButton(onPressed: app.signOut, child: const Text('Sign out'))],
-          if (!widget.needLab && !app.sync.connected) ...[
+          if (!widget.needLab && !app.sync.connected && !Platform.isAndroid) ...[
             gap(28),
             Align(
               alignment: Alignment.centerLeft,
@@ -623,7 +718,7 @@ class _SetupWizardState extends State<SetupWizard> {
       if (!mounted) return;
       setState(() => busy = false);
       if (used) {
-        app.say('That folder is already a working ChemTrace lab. Ask its IT Support for a join code instead, or pick a new folder.');
+        app.say('That folder is already a working ChemTrace lab. Sign in normally instead (staff computers find the lab by themselves), or pick a new folder.');
         return;
       }
     }

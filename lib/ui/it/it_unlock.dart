@@ -2,12 +2,15 @@ import 'package:material_ui/material_ui.dart';
 
 import '../scope.dart';
 import '../theme.dart';
+import '../mobile/mobile_it.dart';
+import '../mobile/mobile_shell.dart';
 import 'it_console.dart';
 
 Future<void> openItUnlock(BuildContext context) async {
   final ok = await showDialog<bool>(context: context, builder: (_) => const _ItUnlock());
   if (ok == true && context.mounted) {
-    await Navigator.of(context).push(MaterialPageRoute(builder: (_) => const ItConsole(), fullscreenDialog: true));
+    await Navigator.of(context)
+        .push(MaterialPageRoute(builder: (_) => isPhoneLayout(context) ? const MobileItConsole() : const ItConsole(), fullscreenDialog: true));
   }
 }
 

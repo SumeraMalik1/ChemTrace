@@ -3,10 +3,16 @@ import 'package:chemtrace/core/config.dart';
 import 'package:chemtrace/core/db.dart';
 import 'package:chemtrace/core/google.dart';
 import 'package:chemtrace/core/models.dart';
+import 'package:chemtrace/core/secrets.dart';
+import 'package:chemtrace/sync/sync_service.dart';
 
 import 'dart:io';
 
-String tempDbPath() => '${Directory.systemTemp.createTempSync('ct').path}/t.db';
+String tempDbPath() {
+  // Tests use a fixed key instead of the system's protected store.
+  DeviceSecrets.testKey = 'test-key-0123456789abcdef0123456789abcdef';
+  return '${Directory.systemTemp.createTempSync('ct').path}/t.db';
+}
 
 /// A small lab with data in every state, for tests.
 Future<AppState> seededApp(String role) async {
@@ -168,7 +174,13 @@ Future<AppState> seededApp(String role) async {
   final app = AppState(db);
   final email = {Role.student: 'shanza@example.com', Role.mentor: 'mentor@example.com', Role.supervisor: 'sup@example.com', Role.it: 'it@example.com'}[role]!;
   app.identity = GoogleIdentity(email, 'Test');
-  app.sync.lab = LabConnection(folderId: 'f', folderName: 'ChemTrace Lab Data', credentials: {}, accountEmail: 'it@example.com');
+  app.sync.personal = {'kind': 'oauth', 'credentials': {}};
+  if (role == Role.student) {
+    // A student's computer has no lab key, only their own folder.
+    app.sync.space = StudentSpace(folderId: 's', publicId: 'p', rootId: 'f', userId: app.userByEmail(email)?.id ?? '');
+  } else {
+    app.sync.lab = LabConnection(folderId: 'f', folderName: 'ChemTrace Lab Data', credentials: {}, accountEmail: 'it@example.com');
+  }
   app.phase = Phase.ready;
   await app.reload();
   return app;

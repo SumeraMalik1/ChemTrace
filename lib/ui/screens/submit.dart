@@ -256,11 +256,12 @@ class _SubmitScreenState extends State<SubmitScreen> {
                     child: TextField(controller: _notes, maxLines: 2),
                   ),
                   gap(18),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 10,
+                    runSpacing: 8,
                     children: [
                       TextButton(onPressed: () => app.go('home'), child: const Text('Cancel')),
-                      const SizedBox(width: 10),
                       FilledButton.icon(
                         onPressed: _busy ? null : () => _submit(app),
                         icon: _busy

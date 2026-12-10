@@ -1,7 +1,10 @@
+import 'dart:ui' show AppExitResponse;
 import 'package:material_ui/material_ui.dart';
 
 import 'core/app_state.dart';
 import 'core/db.dart';
+import 'ui/mobile/mobile_shell.dart';
+import 'ui/mobile/onboarding.dart';
 import 'ui/scope.dart';
 import 'ui/setup/setup.dart';
 import 'ui/shell.dart';
@@ -12,6 +15,14 @@ Future<void> main() async {
   final db = await AppDb.open();
   final app = AppState(db);
   runApp(ChemTraceApp(app: app));
+  // Wipe the temporary copies of opened files when ChemTrace closes.
+  AppLifecycleListener(
+    onExitRequested: () async {
+      await app.wipeOpenCopies();
+      return AppExitResponse.exit;
+    },
+    onDetach: app.wipeOpenCopies,
+  );
   await app.boot();
 }
 
@@ -34,6 +45,7 @@ class _Root extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
+    if (!app.introSeen && app.phase != Phase.loading) return const Onboarding(key: ValueKey('intro'));
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 220),
       child: switch (app.phase) {
@@ -45,7 +57,7 @@ class _Root extends StatelessWidget {
         Phase.needLab => const SignInScreen(key: ValueKey('needlab'), needLab: true),
         Phase.waiting => const WaitingScreen(key: ValueKey('wait')),
         Phase.declined => const DeclinedScreen(key: ValueKey('declined')),
-        Phase.ready => const Shell(key: ValueKey('shell')),
+        Phase.ready => isPhoneLayout(context) ? const MobileShell(key: ValueKey('mshell')) : const Shell(key: ValueKey('shell')),
       },
     );
   }

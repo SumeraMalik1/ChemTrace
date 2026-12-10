@@ -76,7 +76,10 @@ class _ReviewsScreenState extends State<ReviewsScreen> {
                           child: TextField(controller: _comments.putIfAbsent(d.id, TextEditingController.new), maxLines: 4),
                         ),
                         gap(10),
-                        Row(
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          spacing: 10,
+                          runSpacing: 10,
                           children: [
                             if (_marked[d.id] == null)
                               OutlinedButton.icon(
@@ -88,13 +91,13 @@ class _ReviewsScreenState extends State<ReviewsScreen> {
                                 label: const Text('Attach marked file'),
                               )
                             else
-                              Expanded(
+                              SizedBox(
+                                width: 300,
                                 child: FileRow(
                                   name: _marked[d.id]!.name,
                                   trailing: [IconButton(onPressed: () => setState(() => _marked.remove(d.id)), icon: const Icon(Icons.close, size: 16))],
                                 ),
                               ),
-                            const Spacer(),
                             FilledButton.icon(
                               onPressed: () => app.sendReview(d, _comments[d.id]?.text ?? '', _marked[d.id]),
                               icon: const Icon(Icons.send_outlined, size: 18),
@@ -231,7 +234,7 @@ class _BoardScreenState extends State<BoardScreen> {
                               ],
                             ),
                           ),
-                          Pill(st == null ? 'No status yet' : 'Updated ${ago(st.i('at'))}', age > 14 ? Tone.grey : Tone.teal),
+                          Flexible(child: Pill(st == null ? 'No status yet' : 'Updated ${ago(st.i('at'))}', age > 14 ? Tone.grey : Tone.teal)),
                         ],
                       ),
                       gap(10),

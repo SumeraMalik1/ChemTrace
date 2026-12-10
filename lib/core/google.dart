@@ -7,6 +7,10 @@ import 'package:url_launcher/url_launcher.dart';
 
 import 'config.dart';
 
+/// Credentials as plain JSON data. AccessCredentials.toJson() keeps the
+/// AccessToken as an object, which breaks when read back without encoding.
+Map<String, dynamic> credentialsJson(AccessCredentials c) => jsonDecode(jsonEncode(c.toJson())) as Map<String, dynamic>;
+
 /// Someone who signed in with Google.
 class GoogleIdentity {
   GoogleIdentity(this.email, this.name);
@@ -26,7 +30,18 @@ const _doneHtml = '''<!doctype html><html><head><meta charset="utf-8"><title>Che
 /// the person signs in, and Google sends them back to the app.
 class GoogleAuth {
   static const identityScopes = ['openid', 'email', 'profile'];
-  static const driveScopes = [drive.DriveApi.driveFileScope, 'openid', 'email'];
+
+  /// Everyone signs in with access to their own Google Drive, so that Google
+  /// itself decides who can open which lab folder: a student only gets the
+  /// folder that was shared with them.
+  static const driveScopes = [drive.DriveApi.driveScope, 'openid', 'email', 'profile'];
+
+  /// Saved credentials that include full Drive access (older versions of
+  /// ChemTrace only asked for the files it made).
+  static bool hasDriveScope(Map<String, dynamic>? creds) {
+    final scopes = (creds?['scopes'] as List?)?.cast<String>() ?? const [];
+    return scopes.contains(drive.DriveApi.driveScope);
+  }
 
   static ClientId? clientId({LabConnection? lab}) {
     if (BuildConfig.hasClient) {
@@ -51,17 +66,11 @@ class GoogleAuth {
     return GoogleIdentity((j['email'] as String).toLowerCase(), (j['name'] as String?) ?? (j['email'] as String));
   }
 
-  /// Signs a person in. Only their name and email are used.
-  static Future<GoogleIdentity> signIn(ClientId id) async {
-    final client = await _consent(id, identityScopes);
-    try {
-      return await _whoAmI(client);
-    } finally {
-      client.close();
-    }
-  }
+  /// Signs a person in with their own Google account and Drive.
+  static Future<(GoogleIdentity, AccessCredentials)> signIn(ClientId id) => connectStorage(id);
 
-  /// Signs in the lab storage account with access to the files ChemTrace makes.
+  /// Signs in a Google account with Drive access (a person, or the lab
+  /// storage account during setup).
   static Future<(GoogleIdentity, AccessCredentials)> connectStorage(ClientId id) async {
     final client = await _consent(id, driveScopes);
     try {
@@ -75,9 +84,22 @@ class GoogleAuth {
   static AutoRefreshingAuthClient storageClient(LabConnection lab, void Function(AccessCredentials) onUpdate) {
     final id = clientId(lab: lab);
     if (id == null) throw StateError('ChemTrace was built without the lab Google client. Use a join code.');
-    final creds = AccessCredentials.fromJson(lab.credentials);
+    return clientFor(id, lab.credentials, onUpdate);
+  }
+
+  static AutoRefreshingAuthClient clientFor(ClientId id, Map<String, dynamic> credentials, void Function(AccessCredentials) onUpdate) {
+    final creds = AccessCredentials.fromJson(jsonDecode(jsonEncode(credentials)) as Map<String, dynamic>);
     final c = autoRefreshingClient(id, creds, http.Client());
     c.credentialUpdates.listen(onUpdate);
     return c;
+  }
+
+  /// Tells Google to forget a sign-in, so the saved key stops working.
+  static Future<void> revoke(Map<String, dynamic> credentials) async {
+    final token = (credentials['refreshToken'] as String?) ?? '';
+    if (token.isEmpty) return;
+    try {
+      await http.post(Uri.parse('https://oauth2.googleapis.com/revoke'), body: {'token': token});
+    } catch (_) {}
   }
 }
