@@ -87,7 +87,7 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            chip,
+            Flexible(child: chip),
           ],
         ),
       ),
@@ -323,7 +323,9 @@ class _RequestCardState extends State<_RequestCard> {
                 children: [
                   Icon(glyph('message'), color: Tone.orange.fg, size: 22),
                   const SizedBox(width: 10),
-                  Text('$from asks for an update', style: h2.copyWith(color: Tone.orange.fg)),
+                  Flexible(
+                    child: Text('$from asks for an update', style: h2.copyWith(color: Tone.orange.fg)),
+                  ),
                 ],
               ),
               Pill('Waiting for you · asked ${day(q.i('at'))}', Tone.orange),
@@ -391,7 +393,7 @@ class _MyStatusState extends State<_MyStatus> {
                 children: [
                   Icon(Icons.chat_bubble_outline, color: C.teal, size: 22),
                   SizedBox(width: 10),
-                  Text('My current work status', style: h2),
+                  Flexible(child: Text('My current work status', style: h2)),
                 ],
               ),
               Text('Seen by your mentor and supervisor${st == null ? '' : ' · updated ${ago(st.i('at'))}'}', style: tiny),

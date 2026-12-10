@@ -179,7 +179,7 @@ class _DocsScreenState extends State<DocsScreen> {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    Pill(statusLabel(d), docTone(d.s('status'))),
+                    Flexible(child: Pill(statusLabel(d), docTone(d.s('status')))),
                   ],
                 ),
               ),
@@ -251,7 +251,7 @@ class _DocDetailState extends State<DocDetail> {
         ),
         const SizedBox(width: 10),
         Expanded(child: Text(title, style: h2)),
-        ?trailing,
+        if (trailing != null) Flexible(child: trailing),
       ],
     );
 
@@ -385,16 +385,19 @@ class _DocDetailState extends State<DocDetail> {
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Text(
-                                          ready ? '${on ? '✓ ' : ''}${t.s('tech')}' : '${t.s('tech')} · not back yet',
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            color: !ready
-                                                ? C.faint
-                                                : on
-                                                ? Tone.green.fg
-                                                : C.ink2,
-                                            fontWeight: on ? FontWeight.w700 : FontWeight.w400,
+                                        Flexible(
+                                          child: Text(
+                                            ready ? '${on ? '✓ ' : ''}${t.s('tech')}' : '${t.s('tech')} · not back yet',
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              color: !ready
+                                                  ? C.faint
+                                                  : on
+                                                  ? Tone.green.fg
+                                                  : C.ink2,
+                                              fontWeight: on ? FontWeight.w700 : FontWeight.w400,
+                                            ),
                                           ),
                                         ),
                                       ],
@@ -569,7 +572,7 @@ class _DocDetailState extends State<DocDetail> {
                           children: [
                             Pill('${h['text']}', docTone('${h['text']}'), small: true),
                             const SizedBox(width: 8),
-                            Text(day((h['at'] as num?)?.toInt() ?? 0), style: tiny),
+                            Flexible(child: Text(day((h['at'] as num?)?.toInt() ?? 0), style: tiny)),
                           ],
                         ),
                         if ('${h['note'] ?? ''}'.isNotEmpty) Text('${h['note']}', style: small),

@@ -16,7 +16,7 @@ import 'screens/submit.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-const _tips = {
+const kTips = {
   Role.student: {
     'home': 'This is your home. Answer any status request at the top, share what you are working on, and open new results.',
     'submit': 'Give each sample a short code and a description so you can recognise it later. Then pick the tests and say which samples go to each one.',
@@ -311,7 +311,7 @@ class _HeaderButton extends StatelessWidget {
   );
 }
 
-int _badge(AppState app, String id) => switch (id) {
+int navBadge(AppState app, String id) => switch (id) {
   'inbox' => app.samples.where((s) => app.testsOf(s.id).any((t) => t.i('stage') == 0)).length,
   'plag' => app.docs.where((d) => d.i('plag') == 1).length,
   'reviews' => app.docs.where((d) => d.i('rev') == 1 || d.i('rev') == 2).length,
@@ -319,7 +319,7 @@ int _badge(AppState app, String id) => switch (id) {
   _ => 0,
 };
 
-String _activeNav(String screen) => screen == 'sample'
+String activeNav(String screen) => screen == 'sample'
     ? 'samples'
     : screen == 'doc'
     ? 'docs'
@@ -331,7 +331,7 @@ class _SideNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final active = _activeNav(app.screen);
+    final active = activeNav(app.screen);
     final help = app.isStudent
         ? 'Submit samples, download results, upload your thesis and articles, and share your status.'
         : app.isMentor
@@ -376,12 +376,12 @@ class _SideNav extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                              if (_badge(app, id) > 0)
+                              if (navBadge(app, id) > 0)
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
                                   decoration: BoxDecoration(color: C.amber, borderRadius: BorderRadius.circular(10)),
                                   child: Text(
-                                    '${_badge(app, id)}',
+                                    '${navBadge(app, id)}',
                                     style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
                                   ),
                                 ),
@@ -417,7 +417,7 @@ class _NavStrip extends StatelessWidget {
   final AppState app;
   @override
   Widget build(BuildContext context) {
-    final active = _activeNav(app.screen);
+    final active = activeNav(app.screen);
     return Container(
       color: Colors.white,
       child: ListView(
@@ -448,26 +448,9 @@ class _Content extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final roleKey = app.isAdmin ? Role.supervisor : app.role;
-    final tip = _tips[roleKey]?[app.screen];
+    final tip = kTips[roleKey]?[app.screen];
     final tipKey = '$roleKey:${app.screen}';
-    final screen = switch (app.screen) {
-      'home' => const HomeScreen(),
-      'submit' => const SubmitScreen(),
-      'samples' => const SamplesScreen(),
-      'sample' => const SampleDetail(),
-      'inbox' => const InboxScreen(),
-      'labs' => const AtLabsScreen(),
-      'catalog' => const CatalogScreen(),
-      'docs' => const DocsScreen(),
-      'doc' => const DocDetail(),
-      'reviews' => const ReviewsScreen(),
-      'plag' => const PlagScreen(),
-      'board' => const BoardScreen(),
-      'users' => const UsersScreen(),
-      'notifs' => const NotificationsScreen(),
-      'it' => const HomeScreen(),
-      _ => const HomeScreen(),
-    };
+    final screen = screenFor(app.screen);
     return Scrollbar(
       controller: scroll,
       child: SingleChildScrollView(
@@ -515,6 +498,26 @@ class _Content extends StatelessWidget {
     );
   }
 }
+
+/// The screen widget for a navigation id. Shared by the desktop and phone layouts.
+Widget screenFor(String screen) => switch (screen) {
+  'home' => const HomeScreen(),
+  'submit' => const SubmitScreen(),
+  'samples' => const SamplesScreen(),
+  'sample' => const SampleDetail(),
+  'inbox' => const InboxScreen(),
+  'labs' => const AtLabsScreen(),
+  'catalog' => const CatalogScreen(),
+  'docs' => const DocsScreen(),
+  'doc' => const DocDetail(),
+  'reviews' => const ReviewsScreen(),
+  'plag' => const PlagScreen(),
+  'board' => const BoardScreen(),
+  'users' => const UsersScreen(),
+  'notifs' => const NotificationsScreen(),
+  'it' => const HomeScreen(),
+  _ => const HomeScreen(),
+};
 
 /// Small helper used by several screens.
 Rec? firstWhere(Iterable<Rec> list, bool Function(Rec) test) {

@@ -9,7 +9,9 @@ import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:googleapis_auth/auth_io.dart' show ClientId;
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
+import 'package:open_filex/open_filex.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../sync/drive_store.dart';
@@ -17,6 +19,7 @@ import '../sync/sync_service.dart';
 import 'config.dart';
 import 'db.dart';
 import 'google.dart';
+import 'google_android.dart';
 import 'models.dart';
 
 enum Phase { loading, signIn, needLab, waiting, declined, ready }
@@ -52,6 +55,9 @@ class AppState extends ChangeNotifier {
   String? current; // sample or document id for detail screens
   final Set<String> hiddenTips = {};
 
+  /// The three intro screens on a phone's first launch.
+  bool introSeen = true;
+
   // Sync state.
   bool syncing = false;
   String? syncError;
@@ -71,6 +77,7 @@ class AppState extends ChangeNotifier {
     }
     final idRaw = await db.local('identity');
     if (idRaw != null) identity = GoogleIdentity.fromJson(jsonDecode(idRaw) as Map<String, dynamic>);
+    introSeen = !Platform.isAndroid || await db.local('intro_seen') == '1';
     final ls = await db.local('last_sync');
     if (ls != null) lastSync = DateTime.tryParse(ls);
     for (final t in (await db.local('hidden_tips') ?? '').split(',')) {
@@ -228,6 +235,26 @@ class AppState extends ChangeNotifier {
   ClientId? get clientId => GoogleAuth.clientId(lab: sync.lab);
 
   Future<void> signIn() async {
+    if (Platform.isAndroid) {
+      await guard(() async {
+        GoogleIdentity who;
+        try {
+          who = await AndroidGoogleSignIn.signIn();
+        } on AndroidSignInNotRegistered {
+          // The phone's account picker needs the Android client in Google
+          // Cloud. Without it, sign in through the browser instead, with the
+          // same Google client the Windows app uses.
+          final id = clientId;
+          if (id == null) {
+            throw StateError('Google does not recognise this copy of ChemTrace yet. Ask IT Support to add the Android app in Google Cloud.');
+          }
+          say('Finish signing in in the browser, then come back to ChemTrace.');
+          who = await GoogleAuth.signIn(id);
+        }
+        await _setIdentity(who);
+      });
+      return;
+    }
     final id = clientId;
     if (id == null) {
       say('This copy of ChemTrace was built without the lab Google settings. Use the join code from IT Support first.');
@@ -256,14 +283,7 @@ class AppState extends ChangeNotifier {
     if (who == null) return;
     final existing = userByEmail(who.email);
     if (existing == null) {
-      await db.save('users', {
-        'email': who.email,
-        'name': who.name,
-        'role': Role.pending,
-        'state': 'active',
-        'device': Platform.localHostname,
-        'joined_at': AppDb.now(),
-      });
+      await db.save('users', {'email': who.email, 'name': who.name, 'role': Role.pending, 'state': 'active', 'device': deviceName, 'joined_at': AppDb.now()});
       await notifyRole(Role.it, 'users', 'New sign-in waiting for a role', '${who.name} · ${who.email}. Open the IT console to give a role.', 'home');
       unawaited(syncNow(quiet: true));
     } else if (existing.s('name').isEmpty && who.name.isNotEmpty) {
@@ -293,6 +313,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> signOut() async {
+    if (Platform.isAndroid) await AndroidGoogleSignIn.signOut();
     identity = null;
     me = null;
     await db.setLocal('identity', null);
@@ -374,7 +395,7 @@ class AppState extends ChangeNotifier {
         'name': who.name,
         'role': Role.it,
         'state': 'active',
-        'device': Platform.localHostname,
+        'device': deviceName,
         'joined_at': existing?.i('joined_at') ?? AppDb.now(),
       });
       await _setSetting('it_email', who.email);
@@ -436,6 +457,12 @@ class AppState extends ChangeNotifier {
     screen = s;
     current = id;
     notifyListeners();
+  }
+
+  Future<void> finishIntro() async {
+    introSeen = true;
+    notifyListeners();
+    await db.setLocal('intro_seen', '1');
   }
 
   bool tipHidden(String key) => hiddenTips.contains(key);
@@ -526,11 +553,36 @@ class AppState extends ChangeNotifier {
       // Open a copy with the real file name in Downloads/ChemTrace.
       final out = await _downloadsPath(ref['n'] as String);
       await File(local).copy(out);
-      await launchUrl(Uri.file(out));
+      await _open(out);
     });
   }
 
+  /// Opens a file in the app that handles it (Word, a PDF viewer...).
+  Future<void> _open(String path) async {
+    if (Platform.isAndroid) {
+      final r = await OpenFilex.open(path);
+      if (r.type == ResultType.noAppToOpen) {
+        await _share([path], 'ChemTrace file');
+      } else if (r.type != ResultType.done) {
+        say('Could not open ${p.basename(path)}: ${r.message}');
+      }
+      return;
+    }
+    await launchUrl(Uri.file(path));
+  }
+
+  /// On a phone, files are handed to the share sheet so the person can save
+  /// them to Files, Drive or send them on.
+  Future<void> _share(List<String> paths, String title) async {
+    await SharePlus.instance.share(ShareParams(files: [for (final x in paths) XFile(x)], title: title, subject: title));
+  }
+
   Future<String> _downloadsPath(String name) async {
+    if (Platform.isAndroid) {
+      final folder = Directory(p.join((await getTemporaryDirectory()).path, 'ChemTrace'));
+      await folder.create(recursive: true);
+      return p.join(folder.path, name);
+    }
     Directory? dir;
     try {
       dir = await getDownloadsDirectory();
@@ -561,6 +613,10 @@ class AppState extends ChangeNotifier {
         }
         await File(local).copy(p.join(base, ref['n'] as String));
       }
+      if (Platform.isAndroid) {
+        await _share([for (final ref in refs) p.join(base, ref['n'] as String)], folderName);
+        return;
+      }
       await launchUrl(Uri.directory(base));
       say('Saved ${refs.length} files to Downloads › ChemTrace.');
     });
@@ -570,6 +626,10 @@ class AppState extends ChangeNotifier {
     await guard(() async {
       final out = await _downloadsPath(name);
       await File(out).writeAsString(text);
+      if (Platform.isAndroid) {
+        await _share([out], name);
+        return;
+      }
       await launchUrl(Uri.file(out));
       say('Saved to Downloads › ChemTrace › $name');
     });

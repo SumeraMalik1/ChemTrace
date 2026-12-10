@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 /// Lab settings baked in when the app is built (from GitHub secrets).
 /// See .github/workflows/build-windows.yml.
@@ -120,3 +121,7 @@ class JoinCode {
     }
   }
 }
+
+/// A name for this device in user and device lists. Android phones all call
+/// themselves "localhost", so they are shown as "Android phone".
+String get deviceName => Platform.isAndroid ? 'Android phone' : Platform.localHostname;

@@ -1,12 +1,65 @@
+import 'dart:io';
+
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/app_state.dart';
 import '../../core/config.dart';
 import '../../core/google.dart';
+import '../it/it_unlock.dart';
+import '../mobile/scan_join_code.dart';
 import '../scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
+
+/// The logo and lab name at the top of the sign-in screens on a phone.
+/// Tapping the logo 7 times opens IT Support.
+class _PhoneBrand extends StatefulWidget {
+  const _PhoneBrand();
+  @override
+  State<_PhoneBrand> createState() => _PhoneBrandState();
+}
+
+class _PhoneBrandState extends State<_PhoneBrand> {
+  int _taps = 0;
+  DateTime _last = DateTime(2000);
+
+  void _tap() {
+    final now = DateTime.now();
+    _taps = now.difference(_last).inMilliseconds > 2500 ? 1 : _taps + 1;
+    _last = now;
+    if (_taps >= 7) {
+      _taps = 0;
+      openItUnlock(context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      GestureDetector(
+        key: const ValueKey('signin-logo'),
+        onTap: _tap,
+        child: Container(
+          width: 48,
+          height: 48,
+          decoration: BoxDecoration(color: C.teal, borderRadius: BorderRadius.circular(14)),
+          child: const Icon(Icons.science_outlined, color: Colors.white, size: 28),
+        ),
+      ),
+      const SizedBox(width: 12),
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('ChemTrace', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700)),
+            const Text('From Sample to Scientific Publication', style: tiny),
+          ],
+        ),
+      ),
+    ],
+  );
+}
 
 /// Two-panel frame used by sign-in, waiting and setup screens.
 class _Frame extends StatelessWidget {
@@ -69,7 +122,7 @@ class _Frame extends StatelessWidget {
               ),
             ),
           const Spacer(),
-          Text('Version ${BuildConfig.appVersion} · Windows', style: const TextStyle(color: C.headerMuted, fontSize: 12)),
+          Text('Version ${BuildConfig.appVersion} · ${Platform.isAndroid ? 'Android' : 'Windows'}', style: const TextStyle(color: C.headerMuted, fontSize: 12)),
         ],
       ),
     );
@@ -85,6 +138,17 @@ class _Frame extends StatelessWidget {
               ),
             ),
           );
+          if (c.maxWidth < 600) {
+            return SafeArea(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(padding: const EdgeInsets.fromLTRB(32, 28, 32, 0), child: const _PhoneBrand()),
+                  Expanded(child: content),
+                ],
+              ),
+            );
+          }
           if (c.maxWidth < 900) return content;
           return Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -152,13 +216,20 @@ class _SignInScreenState extends State<SignInScreen> {
                       style: TextStyle(color: Color(0xFF4285F4), fontWeight: FontWeight.w800, fontSize: 20),
                     ),
                     const SizedBox(width: 12),
-                    Text(_busy ? 'Finish signing in in your browser…' : 'Sign in with Google', style: const TextStyle(fontSize: 15)),
+                    Text(
+                      _busy ? (Platform.isAndroid ? 'Signing in…' : 'Finish signing in in your browser…') : 'Sign in with Google',
+                      style: const TextStyle(fontSize: 15),
+                    ),
                   ],
                 ),
               ),
             ),
             gap(10),
-            const Text('Your browser opens so you can sign in. Then come back here.', style: tiny, textAlign: TextAlign.center),
+            Text(
+              Platform.isAndroid ? 'Pick your Google account on the next screen.' : 'Your browser opens so you can sign in. Then come back here.',
+              style: tiny,
+              textAlign: TextAlign.center,
+            ),
             gap(20),
             const Text('Forgot it, or locked out? Ask IT Support. They can move your profile to a new Google email.', style: small),
             gap(20),
@@ -189,6 +260,17 @@ class _SignInScreenState extends State<SignInScreen> {
                       ),
                     ),
                     gap(10),
+                    if (Platform.isAndroid) ...[
+                      OutlinedButton.icon(
+                        onPressed: () async {
+                          final scanned = await scanJoinCode(context);
+                          if (scanned != null && mounted) setState(() => _code.text = scanned);
+                        },
+                        icon: const Icon(Icons.qr_code_scanner, size: 18),
+                        label: const Text('Scan QR'),
+                      ),
+                      gap(10),
+                    ],
                     FilledButton(
                       onPressed: () async {
                         final ok = await app.useJoinCode(_code.text);
@@ -204,7 +286,7 @@ class _SignInScreenState extends State<SignInScreen> {
               ),
             ),
           if (widget.needLab) ...[gap(16), TextButton(onPressed: app.signOut, child: const Text('Sign out'))],
-          if (!widget.needLab && !app.sync.connected) ...[
+          if (!widget.needLab && !app.sync.connected && !Platform.isAndroid) ...[
             gap(28),
             Align(
               alignment: Alignment.centerLeft,
