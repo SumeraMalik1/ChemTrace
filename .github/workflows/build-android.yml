@@ -22,6 +22,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same pull request replaces an older build.
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   FLUTTER_VERSION: 3.50.2
   VERSION: ${{ inputs.version || '1.0.0' }}

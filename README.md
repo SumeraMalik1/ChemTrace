@@ -63,6 +63,18 @@ The build runs only when started by hand.
 In Google Cloud's OAuth consent screen, set the app to **In production**. While it is in Testing,
 Google signs everyone out after 7 days.
 
+## Building the Android app
+
+1. Make sure the secrets above exist, plus `ANDROID_KEYSTORE` (the signing key as base64) and
+   `ANDROID_KEY_PASSWORD`. Keep a private backup of the key: phones only accept updates signed with it.
+2. In Google Cloud Console, add an OAuth client of type **Android** for package `pk.edu.gscwu.chemtrace`
+   with the SHA-1 of that key. Google sign-in on phones only works with that key.
+3. Open **Actions › Build Android app › Run workflow**, type a version number and press **Run workflow**.
+4. Download **ChemTrace-Android-<version>** under **Artifacts**; it holds `ChemTrace-<version>.apk`.
+
+On a phone: the IT console opens by tapping the ChemTrace logo 7 times (on the sign-in screen or the top bar).
+It shows people waiting for a role and the join code QR; everything else is in the Windows console.
+
 ## For developers
 
 ```
@@ -76,4 +88,4 @@ Code map: `lib/core` (database, sign-in, app state and actions), `lib/sync` (Goo
 `lib/ui` (screens). The approved design is the ChemTrace UI/UX design canvas.
 
 Not in this first version: push alerts on phones and desktop (alerts show inside the app for now),
-moving storage to another Google account, OneDrive or S3, backup passwords, and the Android build.
+moving storage to another Google account, OneDrive or S3, and backup passwords.
