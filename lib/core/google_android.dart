@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:google_sign_in/google_sign_in.dart' hide GoogleIdentity;
+import 'package:googleapis/drive/v3.dart' as drive;
+import 'package:googleapis_auth/googleapis_auth.dart' as gauth;
 import 'package:http/http.dart' as http;
 
 import 'google.dart';
@@ -16,10 +18,10 @@ class AndroidSignInNotRegistered implements Exception {
 /// signing key (the Android OAuth client in Google Cloud), so no client ID
 /// is needed here.
 ///
-/// Only the person's name and email are used. The lab's Drive is reached
-/// with the lab storage account from the join code, as on Windows.
+/// The person also allows ChemTrace into their own Google Drive. A student's
+/// phone then only reaches the folder the lab shared with that student.
 class AndroidGoogleSignIn {
-  static const _scopes = ['email', 'profile'];
+  static const _scopes = ['email', 'profile', drive.DriveApi.driveScope];
   static bool _ready = false;
 
   static Future<void> _init() async {
@@ -54,6 +56,16 @@ class AndroidGoogleSignIn {
     final j = jsonDecode(r.body) as Map<String, dynamic>;
     final email = (j['email'] as String).toLowerCase();
     return GoogleIdentity(email, (j['name'] as String?) ?? email);
+  }
+
+  /// A Drive client for the signed-in person. Android keeps the sign-in and
+  /// hands out a fresh access token without asking again.
+  static Future<http.Client> driveClient() async {
+    await _init();
+    final auth = await GoogleSignIn.instance.authorizationClient.authorizationForScopes(_scopes);
+    if (auth == null) throw StateError('Sign in to ChemTrace again to reach the lab Drive.');
+    final token = gauth.AccessToken('Bearer', auth.accessToken, DateTime.now().toUtc().add(const Duration(minutes: 50)));
+    return gauth.authenticatedClient(http.Client(), gauth.AccessCredentials(token, null, _scopes));
   }
 
   /// Forgets the account on this phone, so the next sign-in asks which one.

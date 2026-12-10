@@ -3,9 +3,10 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
-import 'package:sqflite/sqflite.dart' as mobile;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:uuid/uuid.dart';
+
+import 'secrets.dart';
 
 /// One row of any table. Synced rows always carry
 /// id, updated_at (ms since epoch), deleted (0/1) and dirty (0/1).
@@ -64,6 +65,17 @@ const _intCols = {
   'last_sync',
 };
 
+/// Columns that say whose a row is. Sync uses them to send a row to the
+/// right student's folder, so deleted rows keep them.
+const Map<String, List<String>> kRouteCols = {
+  'users': ['role'],
+  'samples': ['owner_id'],
+  'docs': ['owner_id'],
+  'tests': ['sample_id'],
+  'status_requests': ['scholar_id'],
+  'notifications': ['user_id'],
+};
+
 List<String> get kSyncedTables => kSchema.keys.toList();
 
 class AppDb {
@@ -74,22 +86,57 @@ class AppDb {
   /// Called after every local or merged change.
   void Function()? onChange;
 
-  static Future<AppDb> open({String? path}) async {
-    DatabaseFactory factory;
-    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-      sqfliteFfiInit();
-      factory = databaseFactoryFfi;
-    } else {
-      factory = mobile.databaseFactory;
-    }
+  /// Opens this device's database. It is encrypted with the device secret
+  /// (SQLite3MultipleCiphers). A database from an older ChemTrace that is
+  /// not encrypted yet is encrypted in place the first time.
+  static Future<AppDb> open({String? path, String? key}) async {
+    sqfliteFfiInit();
+    final factory = databaseFactoryFfi;
     var file = path;
     if (file == null) {
       final dir = await getApplicationSupportDirectory();
       await dir.create(recursive: true);
       file = p.join(dir.path, 'chemtrace.db');
     }
-    final db = await factory.openDatabase(file, options: OpenDatabaseOptions(version: 1, onCreate: _create));
+    final secret = key ?? await DeviceSecrets.dbKey();
+    if (_isPlain(file)) {
+      final plain = await factory.openDatabase(file, options: OpenDatabaseOptions(singleInstance: false));
+      await plain.rawQuery("PRAGMA rekey = '$secret'");
+      await plain.close();
+    }
+    Future<Database> openKeyed() => factory.openDatabase(
+      file!,
+      options: OpenDatabaseOptions(
+        version: 1,
+        singleInstance: false,
+        onConfigure: (d) async => d.rawQuery("PRAGMA key = '$secret'"),
+        onCreate: _create,
+      ),
+    );
+    Database? db;
+    try {
+      db = await openKeyed();
+      await db.rawQuery('SELECT count(*) FROM sqlite_master');
+    } on DatabaseException {
+      await db?.close();
+      // The secret is gone (for example, Windows was reinstalled). The data
+      // can't be read, so start again: it all comes back from the lab Drive.
+      final old = File(file);
+      if (await old.exists()) await old.rename('$file.unreadable-${now()}');
+      db = await openKeyed();
+    }
     return AppDb._(db);
+  }
+
+  static bool _isPlain(String file) {
+    final f = File(file);
+    if (!f.existsSync() || f.lengthSync() < 16) return false;
+    final head = f.openSync()..setPositionSync(0);
+    try {
+      return String.fromCharCodes(head.readSync(15)) == 'SQLite format 3';
+    } finally {
+      head.closeSync();
+    }
   }
 
   static Future<void> _create(Database db, int version) async {
@@ -144,13 +191,15 @@ class AppDb {
   }
 
   /// Deletes a row for good: every value is cleared and only a deleted
-  /// marker stays, so other devices learn about it at their next sync.
+  /// marker stays, so other devices learn about it at their next sync. The
+  /// marker keeps only who the row belonged to (an id), so it still reaches
+  /// that student's own folder.
   Future<void> wipe(String table, String id) async {
     final existing = await byId(table, id);
     if (existing == null) return;
     await db.update(
       table,
-      {for (final c in kSchema[table]!) c: null, 'deleted': 1, 'updated_at': _stamp(existing), 'dirty': 1},
+      {for (final c in kSchema[table]!) if (!(kRouteCols[table]?.contains(c) ?? false)) c: null, 'deleted': 1, 'updated_at': _stamp(existing), 'dirty': 1},
       where: 'id = ?',
       whereArgs: [id],
     );
@@ -268,6 +317,18 @@ class AppDb {
           }
         }
       }
+    });
+    onChange?.call();
+  }
+
+  /// Forgets all lab data on this device (for example, when a student signs
+  /// out of a shared computer). Device settings stay.
+  Future<void> clearLabData() async {
+    await db.transaction((txn) async {
+      for (final t in kSyncedTables) {
+        await txn.delete(t);
+      }
+      await txn.delete('seen_changes');
     });
     onChange?.call();
   }

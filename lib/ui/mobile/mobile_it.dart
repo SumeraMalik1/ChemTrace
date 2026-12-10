@@ -162,7 +162,7 @@ class _MobileItConsoleState extends State<MobileItConsole> {
                   children: [
                     const Text('Join code', style: h2),
                     gap(4),
-                    const Text('Another phone can scan this on its sign-in screen (IT gave me a join code › Scan QR).', style: small),
+                    const Text('Only for a staff phone that can’t find the lab: scan it on the sign-in screen (IT gave me a join code › Scan QR). Never give it to a student, because it opens the whole lab.', style: small),
                     gap(12),
                     if (code == null || !valid)
                       FilledButton(onPressed: app.makeJoinCode, child: const Text('Make a join code'))

@@ -1,4 +1,5 @@
 import 'package:chemtrace/core/db.dart';
+import 'package:chemtrace/core/app_state.dart';
 import 'package:chemtrace/core/models.dart';
 import 'package:chemtrace/main.dart';
 import 'package:chemtrace/ui/shell.dart';
@@ -27,6 +28,22 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: '$role / $s');
         }
+      });
+    }
+  }
+
+  for (final phase in [Phase.signIn, Phase.needLab]) {
+    for (final size in [const Size(1440, 1000), const Size(1024, 720)]) {
+      testWidgets('the ${phase.name} screen renders at ${size.width.toInt()}px', (tester) async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        final app = (await tester.runAsync(() => seededApp(Role.student)))!;
+        app.phase = phase;
+        await tester.pumpWidget(ChemTraceApp(app: app));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.textContaining(phase == Phase.signIn ? 'Go to ChemTrace' : 'can’t find your lab folder'), findsOneWidget);
       });
     }
   }

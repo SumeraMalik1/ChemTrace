@@ -63,14 +63,12 @@ jobs:
         env:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-          LAB_JOIN_CODE: ${{ secrets.LAB_JOIN_CODE }}
           VERSION: ${{ inputs.version }}
         run: |
           flutter build windows --release `
             --build-name="$env:VERSION" `
             --dart-define="GOOGLE_CLIENT_ID=$env:GOOGLE_CLIENT_ID" `
             --dart-define="GOOGLE_CLIENT_SECRET=$env:GOOGLE_CLIENT_SECRET" `
-            --dart-define="LAB_JOIN_CODE=$env:LAB_JOIN_CODE" `
             --dart-define="APP_VERSION=$env:VERSION"
 
       - name: Make the installer

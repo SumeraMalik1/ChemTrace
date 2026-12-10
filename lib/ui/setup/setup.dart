@@ -178,20 +178,37 @@ class _SignInScreenState extends State<SignInScreen> {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
-    final showJoin = _join || widget.needLab;
+    final showJoin = _join;
     return _Frame(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(widget.needLab ? 'Connect to the lab' : 'Welcome', style: h1),
+          Text(widget.needLab ? 'Almost there' : 'Welcome', style: h1),
           gap(6),
           Text(
             widget.needLab
-                ? 'Hi ${app.identity?.name.split(' ').first ?? ''}, ChemTrace can’t find the lab on this computer yet. Paste the join code IT Support gave you.'
+                ? 'Hi ${app.identity?.name.split(' ').first ?? ''}, ChemTrace can’t find your lab folder yet. Ask your supervisor or IT Support to add ${app.identity?.email ?? 'your Google email'} to ChemTrace. This screen checks again every 2 minutes.'
                 : 'Sign in with the Google account your supervisor added.',
             style: const TextStyle(color: C.muted, fontSize: 15),
           ),
           gap(24),
+          if (widget.needLab) ...[
+            Row(
+              children: [
+                FilledButton(
+                  onPressed: _busy
+                      ? null
+                      : () async {
+                          setState(() => _busy = true);
+                          await app.checkForRole();
+                          if (mounted) setState(() => _busy = false);
+                        },
+                  child: Text(_busy ? 'Checking…' : 'Check again'),
+                ),
+              ],
+            ),
+            gap(20),
+          ],
           if (!widget.needLab) ...[
             SizedBox(
               height: 50,
@@ -230,6 +247,16 @@ class _SignInScreenState extends State<SignInScreen> {
               style: tiny,
               textAlign: TextAlign.center,
             ),
+            gap(14),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(color: C.warnBg, border: Border.all(color: C.warnLine), borderRadius: BorderRadius.circular(10)),
+              child: const Text(
+                'Google may say it hasn’t verified ChemTrace. That is expected for a lab app: press Advanced, then Go to ChemTrace, '
+                'and allow Google Drive. ChemTrace only opens the lab folders shared with you.',
+                style: small,
+              ),
+            ),
             gap(20),
             const Text('Forgot it, or locked out? Ask IT Support. They can move your profile to a new Google email.', style: small),
             gap(20),
@@ -241,7 +268,7 @@ class _SignInScreenState extends State<SignInScreen> {
                 style: TextButton.styleFrom(foregroundColor: C.tealText),
                 onPressed: () => setState(() => _join = true),
                 icon: const Icon(Icons.vpn_key_outlined, size: 18),
-                label: const Text('IT gave me a join code'),
+                label: Text(widget.needLab ? 'Staff: IT gave me a join code' : 'IT gave me a join code'),
               ),
             )
           else

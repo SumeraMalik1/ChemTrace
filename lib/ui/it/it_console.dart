@@ -57,7 +57,7 @@ class _ItConsoleState extends State<ItConsole> {
     final pending = app.users.where((u) => u.s('role') == Role.pending).length;
     final tabs = [
       ('accounts', 'Accounts', Icons.group_outlined, pending),
-      ('join', 'Join code', Icons.qr_code_2, 0),
+      ('join', 'Lab key', Icons.key_outlined, app.sync.labKeyNeedsUpgrade ? 1 : 0),
       ('code', 'IT code', Icons.pin_outlined, 0),
       ('move', 'Move storage', Icons.drive_file_move_outline, 0),
       ('backups', 'Backups', Icons.backup_outlined, 0),
@@ -370,15 +370,44 @@ class _Join extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text('Join code', style: h1),
+        const Text('Lab key and join code', style: h1),
         gap(6),
-        Text(
-          BuildConfig.labJoinCode.isEmpty && BuildConfig.hasClient
-              ? 'New installs need this code once to find the lab. Send it to people privately (for example on WhatsApp), never in a public group. Anyone with the code can reach the lab’s files.'
-              : 'The lab’s settings are built into the app, so people normally just sign in. Use this only if an install can’t find the lab, for example after the Drive folder moves.',
+        const Text(
+          'People sign in with their own Google account. Students then get only their own private folder, once you add them. '
+          'Staff computers find the lab key by themselves.',
           style: small,
         ),
         gap(16),
+        Panel(
+          child: Row(
+            children: [
+              Icon(app.sync.labKeyNeedsUpgrade ? Icons.warning_amber_rounded : Icons.verified_user_outlined, color: app.sync.labKeyNeedsUpgrade ? C.amber : C.teal),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(app.sync.labKeyNeedsUpgrade ? 'The lab key needs renewing' : 'The lab key is up to date', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    Text(
+                      app.sync.labKeyNeedsUpgrade
+                          ? 'Sign in once with ${app.sync.lab?.accountEmail ?? 'the lab storage account'}. Until then staff computers can’t open what students upload. The old key is switched off.'
+                          : 'Lab storage account: ${app.sync.lab?.accountEmail ?? ''}. Renewing switches off copies of the old key on other computers.',
+                      style: tiny,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              OutlinedButton(onPressed: app.renewLabKey, child: const Text('Renew lab key')),
+            ],
+          ),
+        ),
+        gap(16),
+        const Text(
+          'Join code: only for a staff computer that can’t find the lab. Never give it to a student, because it opens the whole lab.',
+          style: small,
+        ),
+        gap(10),
         Panel(
           child: code == null || !valid
               ? Row(
@@ -435,11 +464,6 @@ class _Join extends StatelessWidget {
                     ),
                   ],
                 ),
-        ),
-        gap(16),
-        const Text(
-          'Tip: to let people join with no code at all, add the code as the GitHub secret LAB_JOIN_CODE and build the installer again. It is baked into that build.',
-          style: tiny,
         ),
       ],
     );

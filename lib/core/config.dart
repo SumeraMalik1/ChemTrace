@@ -7,10 +7,6 @@ class BuildConfig {
   static const clientId = String.fromEnvironment('GOOGLE_CLIENT_ID');
   static const clientSecret = String.fromEnvironment('GOOGLE_CLIENT_SECRET');
 
-  /// Optional: a join code made in the IT console. When baked in, new
-  /// installs find the lab with no code to type.
-  static const labJoinCode = String.fromEnvironment('LAB_JOIN_CODE');
-
   static const appVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.0.0');
   static const labName = 'ChemTrace';
   static const tagline = 'From Sample to Scientific Publication';

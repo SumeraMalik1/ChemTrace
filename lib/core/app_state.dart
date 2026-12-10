@@ -21,6 +21,7 @@ import 'db.dart';
 import 'google.dart';
 import 'google_android.dart';
 import 'models.dart';
+import 'secrets.dart';
 
 enum Phase { loading, signIn, needLab, waiting, declined, ready }
 
@@ -67,14 +68,14 @@ class AppState extends ChangeNotifier {
 
   // ---------- start up ----------
 
+  /// Encrypts this device's cached copies of lab files.
+  FileVault? _vault;
+
   Future<void> boot() async {
     db.onChange = _queueReload;
     await sync.init();
-    if (!sync.connected && BuildConfig.labJoinCode.isNotEmpty) {
-      try {
-        await sync.setLab(JoinCode.read(BuildConfig.labJoinCode, checkExpiry: false));
-      } catch (_) {}
-    }
+    _vault = FileVault(await DeviceSecrets.dbKey());
+    await _dropOldCache();
     final idRaw = await db.local('identity');
     if (idRaw != null) identity = GoogleIdentity.fromJson(jsonDecode(idRaw) as Map<String, dynamic>);
     introSeen = !Platform.isAndroid || await db.local('intro_seen') == '1';
@@ -87,7 +88,12 @@ class AppState extends ChangeNotifier {
     await _decide();
     if (sync.connected && identity != null) unawaited(syncNow(quiet: true));
     _timer = Timer.periodic(const Duration(minutes: 2), (_) {
-      if (!sync.connected || identity == null) return;
+      if (identity == null || !sync.hasPersonal) return;
+      if (phase == Phase.needLab) {
+        checkForRole();
+        return;
+      }
+      if (!sync.connected) return;
       if (phase == Phase.waiting) {
         checkForRole();
       } else {
@@ -133,7 +139,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> _decide({bool notify = true}) async {
     Phase next;
-    if (identity == null) {
+    if (identity == null || !sync.hasPersonal) {
       next = Phase.signIn;
     } else if (!sync.connected) {
       next = Phase.needLab;
@@ -240,6 +246,7 @@ class AppState extends ChangeNotifier {
         GoogleIdentity who;
         try {
           who = await AndroidGoogleSignIn.signIn();
+          await sync.setPersonal({'kind': 'android'});
         } on AndroidSignInNotRegistered {
           // The phone's account picker needs the Android client in Google
           // Cloud. Without it, sign in through the browser instead, with the
@@ -249,7 +256,10 @@ class AppState extends ChangeNotifier {
             throw StateError('Google does not recognise this copy of ChemTrace yet. Ask IT Support to add the Android app in Google Cloud.');
           }
           say('Finish signing in in the browser, then come back to ChemTrace.');
-          who = await GoogleAuth.signIn(id);
+          final (w, creds) = await GoogleAuth.signIn(id);
+          _needDrive(creds.scopes);
+          who = w;
+          await sync.setPersonal({'kind': 'oauth', 'credentials': credentialsJson(creds)});
         }
         await _setIdentity(who);
       });
@@ -261,7 +271,9 @@ class AppState extends ChangeNotifier {
       return;
     }
     await guard(() async {
-      final who = await GoogleAuth.signIn(id);
+      final (who, creds) = await GoogleAuth.signIn(id);
+      _needDrive(creds.scopes);
+      await sync.setPersonal({'kind': 'oauth', 'credentials': credentialsJson(creds)});
       await _setIdentity(who);
     });
   }
@@ -270,6 +282,7 @@ class AppState extends ChangeNotifier {
     identity = who;
     await db.setLocal('identity', jsonEncode(who.toJson()));
     await db.setLocal('user_email', who.email);
+    await _findAccess();
     if (sync.connected) {
       await syncNow(quiet: true);
       await _ensureUser();
@@ -278,9 +291,146 @@ class AppState extends ChangeNotifier {
     await _decide();
   }
 
+  /// Google lets people untick Drive on the consent screen.
+  void _needDrive(List<String> scopes) {
+    if (!scopes.contains(drive.DriveApi.driveScope)) {
+      throw StateError('ChemTrace needs your Google Drive to reach your lab folder. Sign in again and tick Google Drive on Google’s screen.');
+    }
+  }
+
+  /// Finds how this computer reaches the lab with the person's own Google
+  /// account. Staff find the lab key that IT shared with them; a student
+  /// finds their own folder. Nobody else's data is shared with a student.
+  Future<void> _findAccess() async {
+    final who = identity;
+    if (who == null || !sync.hasPersonal) return;
+    if (sync.lab != null) {
+      await _upgradeLabKey();
+      return;
+    }
+    final (key, space) = await sync.withPersonal((api) async {
+      for (final f in await DriveStore.findTagged(api, {DriveStore.kTag: 'labkey'})) {
+        try {
+          final j = jsonDecode(utf8.decode(await DriveStore(api, 'root').download(f.id!))) as Map<String, dynamic>;
+          return (LabConnection.fromJson(j), null);
+        } catch (_) {}
+      }
+      for (final f in await DriveStore.findTagged(api, {DriveStore.kTag: 'space', 'email': who.email.toLowerCase()})) {
+        final props = f.appProperties ?? const {};
+        final root = props['lab'] ?? '';
+        final pub = await DriveStore.findTagged(api, {DriveStore.kTag: 'public', 'lab': root});
+        if (pub.isEmpty) continue;
+        return (null, StudentSpace(folderId: f.id!, publicId: pub.first.id!, rootId: root, userId: props['uid'] ?? ''));
+      }
+      return (null, null);
+    });
+    if (key != null) {
+      // Staff: this computer gets the whole lab.
+      if (sync.space != null) await _forgetLabData();
+      await sync.setLab(key);
+      await sync.setSpace(null);
+    } else if (space != null) {
+      if (sync.space?.folderId != space.folderId) await _forgetLabData();
+      await sync.setSpace(space);
+    }
+  }
+
+  /// Staff computers: takes the lab key IT shared in Drive if it's newer than
+  /// the one this computer has. Returns true if it changed.
+  Future<bool> _refreshLabKey() async {
+    final lab = sync.lab;
+    if (lab == null || !sync.hasPersonal) return false;
+    final last = int.tryParse(await db.local('key_checked') ?? '') ?? 0;
+    if (AppDb.now() - last < const Duration(minutes: 30).inMilliseconds) return false;
+    await db.setLocal('key_checked', '${AppDb.now()}');
+    try {
+      final key = await sync.withPersonal((api) async {
+        for (final f in await DriveStore.findTagged(api, {DriveStore.kTag: 'labkey', 'lab': lab.folderId})) {
+          return LabConnection.fromJson(jsonDecode(utf8.decode(await DriveStore(api, 'root').download(f.id!))) as Map<String, dynamic>);
+        }
+        return null;
+      });
+      if (key == null || key.credentials['refreshToken'] == lab.credentials['refreshToken']) return false;
+      await sync.setLab(key);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Clears every lab row on this device, so it only holds what the person
+  /// signing in may see.
+  Future<void> _forgetLabData() async {
+    await db.clearLabData();
+    for (final k in ['last_pull', 'last_pull_students', 'backup_checked', 'sharing_checked']) {
+      await db.setLocal(k, null);
+    }
+    await _clearCache();
+  }
+
+  /// A student signed in on a staff computer, or a staff member became a
+  /// student: the lab key leaves this computer with everyone else's data.
+  Future<bool> _dropLabKeyIfStudent() async {
+    if (sync.lab == null || me == null || me!.s('role') != Role.student) return false;
+    await sync.setLab(null);
+    await _forgetLabData();
+    me = null;
+    await _findAccess();
+    if (sync.connected) await syncNow(quiet: true);
+    return true;
+  }
+
+  /// Older versions signed the lab storage account in with access to only
+  /// the files ChemTrace made. When that account signs in again (with full
+  /// Drive access), its new sign-in becomes the lab key and the old one is
+  /// switched off, since join codes may have copied it to other computers.
+  Future<void> _upgradeLabKey() async {
+    final lab = sync.lab, p = sync.personal, who = identity;
+    if (lab == null || p == null || who == null || !sync.labKeyNeedsUpgrade || p['kind'] != 'oauth') return;
+    if (who.email.toLowerCase() != lab.accountEmail.toLowerCase()) return;
+    await _adoptLabKey(Map<String, dynamic>.from(p['credentials'] as Map), personalToo: true);
+  }
+
+  Future<void> _adoptLabKey(Map<String, dynamic> creds, {required bool personalToo}) async {
+    final lab = sync.lab!;
+    if (!GoogleAuth.hasDriveScope(creds)) return;
+    if (await db.local('old_key_revoked') != '1') {
+      await GoogleAuth.revoke(lab.credentials);
+      await db.setLocal('old_key_revoked', '1');
+      // Switching off the old key can end the new sign-in too. Check it.
+      final test = lab.copyWith(credentials: creds);
+      try {
+        await sync.withStore((store, api) => api.about.get($fields: 'user'), using: test);
+      } catch (_) {
+        if (personalToo) await sync.setPersonal(null);
+        throw StateError('The old lab key is now switched off. Sign in once more with ${lab.accountEmail} to finish the privacy update.');
+      }
+    }
+    await sync.setLab(lab.copyWith(credentials: creds));
+    await sync.sharingChanged();
+    await sync.log('warning', 'Lab key renewed with full Drive access by ${identity?.email}. The old key was switched off.');
+  }
+
+  /// IT console: sign the lab storage account in again to renew the lab key.
+  Future<bool> renewLabKey() async {
+    final lab = sync.lab, id = clientId;
+    if (lab == null || id == null) return false;
+    return guard(() async {
+      final (who, creds) = await GoogleAuth.connectStorage(id);
+      if (who.email.toLowerCase() != lab.accountEmail.toLowerCase()) {
+        throw StateError('That was ${who.email}. Sign in with the lab storage account, ${lab.accountEmail}.');
+      }
+      await _adoptLabKey(credentialsJson(creds), personalToo: false);
+      await syncNow(quiet: true);
+      say('Lab key renewed. Students now get their own private folders.');
+    });
+  }
+
   Future<void> _ensureUser() async {
     final who = identity;
-    if (who == null) return;
+    // Only staff computers can add people. A student's own row comes from
+    // their folder.
+    if (who == null || !sync.isStaffDevice) return;
     final existing = userByEmail(who.email);
     if (existing == null) {
       await db.save('users', {'email': who.email, 'name': who.name, 'role': Role.pending, 'state': 'active', 'device': deviceName, 'joined_at': AppDb.now()});
@@ -306,6 +456,7 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> checkForRole() async {
+    if (!sync.connected) await guard(_findAccess);
     await syncNow(quiet: true);
     await _ensureUser();
     await reload();
@@ -314,6 +465,13 @@ class AppState extends ChangeNotifier {
 
   Future<void> signOut() async {
     if (Platform.isAndroid) await AndroidGoogleSignIn.signOut();
+    // A student's computer forgets their data, so the next person to sign in
+    // on it can't see it. Staff computers keep the lab.
+    if (!sync.isStaffDevice) {
+      await sync.setSpace(null);
+      await _forgetLabData();
+    }
+    await sync.setPersonal(null);
     identity = null;
     me = null;
     await db.setLocal('identity', null);
@@ -381,6 +539,9 @@ class AppState extends ChangeNotifier {
         folderId = existingFolderId;
       }
       await sync.setLab(_tmpConnection(who, creds, folderId, folderName));
+      await sync.setPersonal({'kind': 'oauth', 'credentials': creds});
+      await sync.setSpace(null);
+      await db.setLocal('old_key_revoked', '1');
       await db.setLocal('last_pull', null);
       identity = who;
       await db.setLocal('identity', jsonEncode(who.toJson()));
@@ -426,6 +587,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> syncNow({bool quiet = false}) async {
     if (!sync.connected || syncing) return;
+    if (await _dropLabKeyIfStudent()) return;
     syncing = true;
     notifyListeners();
     try {
@@ -433,13 +595,30 @@ class AppState extends ChangeNotifier {
       syncError = null;
       lastSync = DateTime.now();
       if (!quiet) say('Synced with the lab Google Drive.');
+    } on SpaceGone {
+      // The student's folder was moved or unshared: look for it again.
+      await sync.setSpace(null);
+      await _forgetLabData();
+      syncing = false;
+      await guard(_findAccess);
+      await reload();
+      await _decide();
+      if (sync.connected) unawaited(syncNow(quiet: true));
+      return;
     } catch (e) {
       syncError = e is StateError ? e.message : 'Could not reach the lab Google Drive. Your changes are saved on this computer and will sync later.';
+      // The lab key may have been renewed by IT: fetch the new one.
+      if (sync.isStaffDevice && await _refreshLabKey()) {
+        syncing = false;
+        notifyListeners();
+        return syncNow(quiet: quiet);
+      }
       if (!quiet) say(syncError!);
     } finally {
       syncing = false;
       await reload();
     }
+    if (sync.labKeyNeedsUpgrade) unawaited(_refreshLabKey());
   }
 
   String get syncLabel {
@@ -524,35 +703,63 @@ class AppState extends ChangeNotifier {
     return out;
   }
 
-  /// Uploads a file to the lab Drive and returns its reference.
-  Future<Map<String, dynamic>> storeFile(String kind, PickedFile f) async {
-    final key = await sync.withStore((store, api) => store.putBlob(kind, f.name, f.bytes));
-    // Keep a copy here so this computer can open it straight away.
-    final local = await _cachePath(key);
-    await File(local).create(recursive: true);
-    await File(local).writeAsBytes(f.bytes);
+  /// Uploads a file to the lab Drive and returns its reference. [owner] is
+  /// the student the file belongs to: it also goes in their own folder.
+  Future<Map<String, dynamic>> storeFile(String kind, PickedFile f, {String? owner}) async {
+    final key = await sync.putBlob(kind, f.name, f.bytes, owner: owner);
+    // Keep an encrypted copy here so this computer can open it straight away.
+    await _cachePut(key, f.bytes);
     return {'k': key, 'n': f.name, 's': f.size, 'at': AppDb.now(), 'by': me?.id ?? ''};
   }
 
-  Future<String> _cachePath(String key) async {
-    final dir = await getApplicationSupportDirectory();
-    return p.join(dir.path, 'files', key.replaceAll('/', Platform.pathSeparator));
+  Future<Directory> _cacheDir() async => Directory(p.join((await getApplicationSupportDirectory()).path, 'cache'));
+
+  Future<String> _cachePath(String key) async => p.join((await _cacheDir()).path, '${key.replaceAll('/', Platform.pathSeparator)}.ct');
+
+  Future<void> _cachePut(String key, List<int> bytes) async {
+    final vault = _vault;
+    if (vault == null) return;
+    final f = File(await _cachePath(key));
+    await f.create(recursive: true);
+    await f.writeAsBytes(await vault.seal(bytes));
+  }
+
+  /// A stored file's bytes, from the encrypted cache or the lab Drive.
+  Future<List<int>> _blob(String key, String name) async {
+    final f = File(await _cachePath(key));
+    if (await f.exists() && _vault != null) {
+      final plain = await _vault!.open(await f.readAsBytes());
+      if (plain != null) return plain;
+    }
+    say('Downloading $name…');
+    final bytes = await sync.getBlob(key);
+    await _cachePut(key, bytes);
+    return bytes;
+  }
+
+  Future<void> _clearCache() async {
+    try {
+      final dir = await _cacheDir();
+      if (await dir.exists()) await dir.delete(recursive: true);
+    } catch (_) {}
+  }
+
+  /// Versions before 1.1 cached files unencrypted in "files".
+  Future<void> _dropOldCache() async {
+    try {
+      final old = Directory(p.join((await getApplicationSupportDirectory()).path, 'files'));
+      if (await old.exists()) await old.delete(recursive: true);
+    } catch (_) {}
   }
 
   /// Downloads (if needed) and opens a stored file.
   Future<void> openFile(Map<String, dynamic> ref) async {
     await guard(() async {
       final key = ref['k'] as String;
-      final local = await _cachePath(key);
-      if (!await File(local).exists()) {
-        say('Downloading ${ref['n']}…');
-        final bytes = await sync.withStore((store, api) => store.getBlob(key));
-        await File(local).create(recursive: true);
-        await File(local).writeAsBytes(bytes);
-      }
+      final bytes = await _blob(key, ref['n'] as String);
       // Open a copy with the real file name in Downloads/ChemTrace.
       final out = await _downloadsPath(ref['n'] as String);
-      await File(local).copy(out);
+      await File(out).writeAsBytes(bytes);
       await _open(out);
     });
   }
@@ -604,14 +811,8 @@ class AppState extends ChangeNotifier {
       final base = await _downloadsPath(folderName.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_'));
       await Directory(base).create(recursive: true);
       for (final ref in refs) {
-        final key = ref['k'] as String;
-        final local = await _cachePath(key);
-        if (!await File(local).exists()) {
-          final bytes = await sync.withStore((store, api) => store.getBlob(key));
-          await File(local).create(recursive: true);
-          await File(local).writeAsBytes(bytes);
-        }
-        await File(local).copy(p.join(base, ref['n'] as String));
+        final bytes = await _blob(ref['k'] as String, ref['n'] as String);
+        await File(p.join(base, ref['n'] as String)).writeAsBytes(bytes);
       }
       if (Platform.isAndroid) {
         await _share([for (final ref in refs) p.join(base, ref['n'] as String)], folderName);
@@ -683,7 +884,7 @@ class AppState extends ChangeNotifier {
       // Upload attachments first so nothing is half-saved if that fails.
       final att = <String, Map<String, dynamic>>{};
       for (final e in attachments.entries) {
-        att[e.key] = await storeFile('attachments', e.value);
+        att[e.key] = await storeFile('attachments', e.value, owner: me?.id);
       }
       var docId = docChoice;
       if (docChoice == 'new') {
@@ -760,7 +961,7 @@ class AppState extends ChangeNotifier {
     return guard(() async {
       final refs = <Map<String, dynamic>>[];
       for (final f in files) {
-        refs.add(await storeFile('results', f));
+        refs.add(await storeFile('results', f, owner: s?.s('owner_id')));
       }
       final existing = t.list('files_json').cast<Map>().map((m) => Map<String, dynamic>.from(m)).toList();
       await db.save('tests', {
@@ -782,7 +983,7 @@ class AppState extends ChangeNotifier {
     await guard(() async {
       final files = t.list('files_json').cast<Map>().map((m) => Map<String, dynamic>.from(m)).toList();
       final old = files[index];
-      final ref = await storeFile('results', f)
+      final ref = await storeFile('results', f, owner: s?.s('owner_id'))
         ..['updated'] = true;
       files[index] = ref;
       final replaced = t.list('replaced_json').cast<Map>().map((m) => Map<String, dynamic>.from(m)).toList()
@@ -854,7 +1055,7 @@ class AppState extends ChangeNotifier {
   Future<void> startDoc(String title, String kind, String journal, PickedFile? file) async {
     String? id;
     final ok = await guard(() async {
-      final ref = file == null ? null : await storeFile('docs', file);
+      final ref = file == null ? null : await storeFile('docs', file, owner: me?.id);
       id = await _createDoc(title.trim().isEmpty ? 'New research article' : title.trim(), kind, journal.trim(), ref);
     });
     if (ok) {
@@ -865,7 +1066,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> uploadVersion(Rec d, PickedFile f) async {
     await guard(() async {
-      final ref = await storeFile('docs', f);
+      final ref = await storeFile('docs', f, owner: d.s('owner_id'));
       final versions = d.list('versions_json').cast<Map>().map((m) => Map<String, dynamic>.from(m)).toList()..add({...ref, 'note': 'Newer version'});
       await db.save('docs', {'id': d.id, 'versions_json': versions});
       await notifyRole(Role.supervisor, 'upload', '${nameOf(d.s('owner_id'))} uploaded version ${versions.length}', d.s('title'), 'doc', ref: d.id);
@@ -930,7 +1131,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> sendReview(Rec d, String comments, PickedFile? marked) async {
     await guard(() async {
-      final ref = marked == null ? null : await storeFile('reviews', marked);
+      final ref = marked == null ? null : await storeFile('reviews', marked, owner: d.s('owner_id'));
       await db.save('docs', {'id': d.id, 'rev': 3, 'review_note': comments, 'review_file_json': ?ref});
       await notifyUser(d.s('owner_id'), 'review', 'Your review is ready', d.s('title'), 'doc', ref: d.id);
       say('Review sent to ${nameOf(d.s('owner_id'))}.');
@@ -946,7 +1147,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> attachPlag(Rec d, PickedFile f) async {
     await guard(() async {
-      final ref = await storeFile('plagiarism', f);
+      final ref = await storeFile('plagiarism', f, owner: d.s('owner_id'));
       await db.save('docs', {'id': d.id, 'plag': 2, 'plag_file_json': ref});
       await notifyUser(d.s('owner_id'), 'search', 'Plagiarism report attached', d.s('title'), 'doc', ref: d.id);
       say('Report attached. ${nameOf(d.s('owner_id'))} has been notified.');
@@ -1057,6 +1258,7 @@ class AppState extends ChangeNotifier {
       'joined_at': existing?.i('joined_at') ?? AppDb.now(),
     });
     say('${name.trim().isEmpty ? e : name.trim()} can now sign in as ${Role.label(role)}.');
+    await sync.sharingChanged();
     unawaited(syncNow(quiet: true));
   }
 
@@ -1066,10 +1268,14 @@ class AppState extends ChangeNotifier {
       await notifyUser(u.id, 'users', 'You are now ${Role.label(role)}', 'ChemTrace is ready to use.', 'home');
     }
     say(role == Role.declined ? '${nameOf(u.id)} was turned away.' : '${nameOf(u.id)} is now ${Role.label(role)}.');
+    await sync.sharingChanged();
     unawaited(syncNow(quiet: true));
   }
 
-  Future<void> setUser(Rec u, Map<String, Object?> patch) => db.save('users', {'id': u.id, ...patch});
+  Future<void> setUser(Rec u, Map<String, Object?> patch) async {
+    await db.save('users', {'id': u.id, ...patch});
+    if (patch.containsKey('email') || patch.containsKey('state') || patch.containsKey('role')) await sync.sharingChanged();
+  }
 
   // ---------- lab settings and IT ----------
 
@@ -1173,7 +1379,12 @@ class AppState extends ChangeNotifier {
         final meta = await store.readJson('lab.json') ?? {};
         await store.writeJson('lab.json', {...meta, 'moved_to': newId, 'moved_to_name': name, 'moved_at': DateTime.now().toUtc().toIso8601String()});
       });
+      // Students' folders stay with the old folder: take them back. New
+      // ones are made in the new folder at the next sync.
+      await sync.withStore((store, api) => sync.unshareAll(store));
       await sync.setLab(old.copyWith(folderId: newId, folderName: name));
+      sync.spaces = {};
+      await sync.sharingChanged();
       await db.setLocal('last_pull', null);
       await db.setLocal('previous_folder', jsonEncode({'id': old.folderId, 'name': old.folderName}));
       await sync.log('warning', 'Lab storage moved to "$name" by ${identity?.email} ($n files copied)');
@@ -1234,17 +1445,15 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _deleteBlobsNow(List<String> keys) async {
-    await sync.withStore((store, api) async {
-      for (final k in keys) {
-        try {
-          await store.deleteBlob(k);
-        } catch (_) {}
-        try {
-          final f = File(await _cachePath(k));
-          if (await f.exists()) await f.delete();
-        } catch (_) {}
-      }
-    });
+    for (final k in keys) {
+      try {
+        await sync.deleteBlobEverywhere(k);
+      } catch (_) {}
+      try {
+        final f = File(await _cachePath(k));
+        if (await f.exists()) await f.delete();
+      } catch (_) {}
+    }
   }
 
   Future<void> _purgeTest(Rec t, List<String> keys) async {
@@ -1318,6 +1527,7 @@ class AppState extends ChangeNotifier {
           await _purgeDoc(row, keys);
         case 'users':
           await _purgeUser(row, keys);
+          await sync.sharingChanged();
         default:
           await db.wipe(table, id);
       }
@@ -1379,6 +1589,17 @@ class AppState extends ChangeNotifier {
           for (final k in kBlobKinds) {
             await store.emptyFolder('files/$k');
           }
+          // Copies in students' own folders (files a student uploaded
+          // themselves can only be taken out of the folder).
+          for (final e in sync.spaces.entries) {
+            if (e.key == 'key' || e.key == 'public') continue;
+            final space = DriveStore(api, e.value['folder']!);
+            for (final k in kBlobKinds) {
+              try {
+                await space.emptyFolder('files/$k');
+              } catch (_) {}
+            }
+          }
           if (backups) await store.emptyFolder('Backups');
           // Today's backup now matches the empty lab.
           await store.writeBackup(await sync.backupPayload());
@@ -1387,10 +1608,8 @@ class AppState extends ChangeNotifier {
         driveOk = false;
         await sync.log('error', 'Reset could not clear the lab Drive: $e');
       }
-      try {
-        final dir = Directory(p.join((await getApplicationSupportDirectory()).path, 'files'));
-        if (await dir.exists()) await dir.delete(recursive: true);
-      } catch (_) {}
+      await _clearCache();
+      await sync.sharingChanged();
       await sync.log('warning', 'Lab reset by ${identity?.email} (people: $people, tests and labs: $lists, backups: $backups)');
       await syncNow(quiet: true);
       say(
@@ -1403,6 +1622,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> fixRecord(String table, String id, Map<String, Object?> patch, String reason) async {
     await db.save(table, {'id': id, ...patch});
+    if (table == 'users') await sync.sharingChanged();
     await sync.log('info', 'Record fixed by ${identity?.email}: $table $id · $reason');
     say('Fixed. The change is logged.');
   }
