@@ -145,7 +145,7 @@ class SyncService {
     if (AppDb.now() - last < const Duration(hours: 6).inMilliseconds) return;
     await db.save('devices', {
       'id': deviceId,
-      'name': Platform.localHostname,
+      'name': deviceName,
       'platform': Platform.operatingSystem,
       'user_email': await db.local('user_email') ?? '',
       'last_sync': AppDb.now(),

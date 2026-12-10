@@ -370,7 +370,7 @@ class DataBox extends StatelessWidget {
         ],
       ),
     );
-    return Container(
+    final table = Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: Colors.white,
@@ -389,6 +389,35 @@ class DataBox extends StatelessWidget {
           for (var i = 0; i < rows.length; i++) line(rows[i], last: i == rows.length - 1),
         ],
       ),
+    );
+    // On a phone each row becomes a card: the first cell is its title and
+    // the other cells are listed under their column names.
+    Widget card(List<Widget> cells) => Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: C.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (cells.isNotEmpty) cells.first,
+          for (var i = 1; i < cells.length; i++) ...[
+            const SizedBox(height: 10),
+            Text(
+              i < headers.length ? headers[i] : '',
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: C.faint, letterSpacing: .3),
+            ),
+            const SizedBox(height: 3),
+            cells[i],
+          ],
+        ],
+      ),
+    );
+    return LayoutBuilder(
+      builder: (context, c) => c.maxWidth >= 560 ? table : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [for (final r in rows) card(r)]),
     );
   }
 }

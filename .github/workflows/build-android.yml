@@ -1,0 +1,126 @@
+# Builds the ChemTrace Android app (APK).
+# Start it by hand: GitHub › Actions › "Build Android app" › Run workflow.
+# The APK appears under "Artifacts" at the bottom of the finished run.
+# It also runs on pull requests that change the app, to check that it builds.
+name: Build Android app
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version number for this build (for example 1.0.1)
+        required: true
+        default: 1.0.0
+  pull_request:
+    paths:
+      - lib/**
+      - android/**
+      - pubspec.yaml
+      - pubspec.lock
+      - .github/workflows/build-android.yml
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.50.2
+  VERSION: ${{ inputs.version || '1.0.0' }}
+
+jobs:
+  check:
+    name: Check the code
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+
+  android:
+    name: Build APK
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the secrets
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$GOOGLE_CLIENT_ID" ] || [ -z "$GOOGLE_CLIENT_SECRET" ]; then
+            echo "::error::Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET under Settings > Secrets and variables > Actions, then run this again."
+            exit 1
+          fi
+          if [ -n "$ANDROID_KEYSTORE" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "SIGNED=yes" >> "$GITHUB_ENV"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "::error::Add ANDROID_KEYSTORE and ANDROID_KEY_PASSWORD under Settings > Secrets and variables > Actions, then run this again. Without them Google sign-in does not work in the app."
+            exit 1
+          else
+            echo "::warning::No signing key: this is a test build signed with a throwaway key. Google sign-in will not work in it."
+            echo "SIGNED=no" >> "$GITHUB_ENV"
+          fi
+
+      - name: Put the signing key in place
+        if: env.SIGNED == 'yes'
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$ANDROID_KEYSTORE" | tr -d '[:space:]' | base64 --decode > android/chemtrace-release.jks
+          {
+            echo "storeFile=chemtrace-release.jks"
+            echo "storePassword=$ANDROID_KEY_PASSWORD"
+            echo "keyAlias=chemtrace"
+            echo "keyPassword=$ANDROID_KEY_PASSWORD"
+          } > android/key.properties
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      - name: Build ChemTrace.apk
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          # Pull-request test builds never carry the join code.
+          LAB_JOIN_CODE: ${{ github.event_name == 'workflow_dispatch' && secrets.LAB_JOIN_CODE || '' }}
+        run: |
+          flutter build apk --release \
+            --build-name="$VERSION" \
+            --build-number="${{ github.run_number }}" \
+            --dart-define="GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID" \
+            --dart-define="GOOGLE_CLIENT_SECRET=$GOOGLE_CLIENT_SECRET" \
+            --dart-define="LAB_JOIN_CODE=$LAB_JOIN_CODE" \
+            --dart-define="APP_VERSION=$VERSION"
+          mkdir -p dist
+          name="ChemTrace-$VERSION"
+          [ "$SIGNED" = "yes" ] || name="$name-test-build"
+          cp build/app/outputs/flutter-apk/app-release.apk "dist/$name.apk"
+          echo "Signing key fingerprint (must match Google Cloud):"
+          keytool -printcert -jarfile "dist/$name.apk" | grep -E "SHA1|SHA256" || true
+          rm -f android/key.properties android/chemtrace-release.jks
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ChemTrace-Android-${{ env.VERSION }}${{ env.SIGNED == 'yes' && '' || '-test-build' }}
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 30
