@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart' show sha1;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -64,6 +65,11 @@ const _intCols = {
   'read',
   'last_sync',
 };
+
+/// The id of a person's record, made from their Google email. Two
+/// computers that add the same person before syncing make the same record,
+/// not two.
+String userIdFor(String email) => 'u-${sha1.convert(utf8.encode(email.trim().toLowerCase())).toString().substring(0, 24)}';
 
 /// Columns that say whose a row is. Sync uses them to send a row to the
 /// right student's folder, so deleted rows keep them.

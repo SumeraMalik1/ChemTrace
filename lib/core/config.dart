@@ -1,11 +1,16 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 /// Lab settings baked in when the app is built (from GitHub secrets).
 /// See .github/workflows/build-windows.yml.
 class BuildConfig {
   static const clientId = String.fromEnvironment('GOOGLE_CLIENT_ID');
   static const clientSecret = String.fromEnvironment('GOOGLE_CLIENT_SECRET');
+
+  /// The lab storage account's Google email (GitHub secret LAB_EMAIL). Join
+  /// requests made with the lab code are shared with it.
+  static const labEmail = String.fromEnvironment('LAB_EMAIL');
 
   static const appVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.0.0');
   static const labName = 'ChemTrace';
@@ -116,6 +121,26 @@ class JoinCode {
       return null;
     }
   }
+}
+
+/// The short lab code, e.g. "5Ar8-34A8". No 0/O, 1/l/I, so it's easy to
+/// read out; typing it in any case works.
+class LabCode {
+  static const _chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+
+  static String make([Random? r]) {
+    final rnd = r ?? Random.secure();
+    String part() => List.generate(4, (_) => _chars[rnd.nextInt(_chars.length)]).join();
+    return '${part()}-${part()}';
+  }
+
+  /// Compares codes the way people type them: any case, with or without
+  /// the dash and spaces.
+  static String norm(String code) => code.replaceAll(RegExp(r'[\s\-]'), '').toUpperCase();
+
+  static bool same(String a, String b) => norm(a).isNotEmpty && norm(a) == norm(b);
+
+  static bool looksLike(String s) => norm(s).length == 8;
 }
 
 /// A name for this device in user and device lists. Android phones all call

@@ -44,6 +44,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(find.textContaining(phase == Phase.signIn ? 'Go to ChemTrace' : 'can’t find your lab folder'), findsOneWidget);
+        if (phase == Phase.needLab) expect(find.text('Have a lab code?'), findsOneWidget);
       });
     }
   }

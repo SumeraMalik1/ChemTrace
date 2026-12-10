@@ -79,6 +79,8 @@ class AppState extends ChangeNotifier {
     final idRaw = await db.local('identity');
     if (idRaw != null) identity = GoogleIdentity.fromJson(jsonDecode(idRaw) as Map<String, dynamic>);
     introSeen = !Platform.isAndroid || await db.local('intro_seen') == '1';
+    final jr = await db.local('join_requested');
+    if (jr != null) joinRequestedAt = DateTime.tryParse(jr);
     final ls = await db.local('last_sync');
     if (ls != null) lastSync = DateTime.tryParse(ls);
     for (final t in (await db.local('hidden_tips') ?? '').split(',')) {
@@ -315,14 +317,7 @@ class AppState extends ChangeNotifier {
           return (LabConnection.fromJson(j), null);
         } catch (_) {}
       }
-      for (final f in await DriveStore.findTagged(api, {DriveStore.kTag: 'space', 'email': who.email.toLowerCase()})) {
-        final props = f.appProperties ?? const {};
-        final root = props['lab'] ?? '';
-        final pub = await DriveStore.findTagged(api, {DriveStore.kTag: 'public', 'lab': root});
-        if (pub.isEmpty) continue;
-        return (null, StudentSpace(folderId: f.id!, publicId: pub.first.id!, rootId: root, userId: props['uid'] ?? ''));
-      }
-      return (null, null);
+      return (null, await _spaceIn(api, who.email));
     });
     if (key != null) {
       // Staff: this computer gets the whole lab.
@@ -356,6 +351,28 @@ class AppState extends ChangeNotifier {
     } catch (_) {
       return false;
     }
+  }
+
+  int _spaceMisses = 0;
+
+  Future<StudentSpace?> _lookForSpace() async {
+    final who = identity;
+    if (who == null) return null;
+    return sync.withPersonal((api) => _spaceIn(api, who.email));
+  }
+
+  /// The student's own folder, as shared with their Google account. If
+  /// there are several (older versions could make two), the oldest wins on
+  /// every computer.
+  Future<StudentSpace?> _spaceIn(drive.DriveApi api, String email) async {
+    for (final f in await DriveStore.findTagged(api, {DriveStore.kTag: 'space', 'email': email.toLowerCase()})) {
+      final props = f.appProperties ?? const {};
+      final root = props['lab'] ?? '';
+      final pub = await DriveStore.findTagged(api, {DriveStore.kTag: 'public', 'lab': root});
+      if (pub.isEmpty) continue;
+      return StudentSpace(folderId: f.id!, publicId: pub.first.id!, rootId: root, userId: props['uid'] ?? '');
+    }
+    return null;
   }
 
   /// Clears every lab row on this device, so it only holds what the person
@@ -433,7 +450,15 @@ class AppState extends ChangeNotifier {
     if (who == null || !sync.isStaffDevice) return;
     final existing = userByEmail(who.email);
     if (existing == null) {
-      await db.save('users', {'email': who.email, 'name': who.name, 'role': Role.pending, 'state': 'active', 'device': deviceName, 'joined_at': AppDb.now()});
+      await db.save('users', {
+        'id': userIdFor(who.email),
+        'email': who.email,
+        'name': who.name,
+        'role': Role.pending,
+        'state': 'active',
+        'device': deviceName,
+        'joined_at': AppDb.now(),
+      });
       await notifyRole(Role.it, 'users', 'New sign-in waiting for a role', '${who.name} · ${who.email}. Open the IT console to give a role.', 'home');
       unawaited(syncNow(quiet: true));
     } else if (existing.s('name').isEmpty && who.name.isNotEmpty) {
@@ -551,7 +576,7 @@ class AppState extends ChangeNotifier {
 
       final existing = userByEmail(who.email);
       await db.save('users', {
-        if (existing != null) 'id': existing.id,
+        'id': existing?.id ?? userIdFor(who.email),
         'email': who.email,
         'name': who.name,
         'role': Role.it,
@@ -562,6 +587,7 @@ class AppState extends ChangeNotifier {
       await _setSetting('it_email', who.email);
       await _setItCodeRaw(itCode);
       await _setSetting('daily_backup', dailyBackup ? '1' : '0');
+      if (labSettings['lab_code'] == null) await _setSetting('lab_code', LabCode.make());
       await _setSetting('lab_name', BuildConfig.labName);
       if (catalog.isEmpty) {
         for (var i = 0; i < kDefaultTests.length; i++) {
@@ -590,17 +616,44 @@ class AppState extends ChangeNotifier {
     if (await _dropLabKeyIfStudent()) return;
     syncing = true;
     notifyListeners();
+    var again = false;
     try {
       await sync.sync();
       syncError = null;
       lastSync = DateTime.now();
+      again = await mergeDuplicateUsers() > 0;
+      if (sync.isStaffDevice && isItAccount && labCode == null) {
+        await makeLabCode(quiet: true);
+        again = true;
+      }
       if (!quiet) say('Synced with the lab Google Drive.');
     } on SpaceGone {
-      // The student's folder was moved or unshared: look for it again.
-      await sync.setSpace(null);
-      await _forgetLabData();
+      // Google answered "not found" for the student's folder. Right after a
+      // folder is shared Google can say that for a while, so only give up on
+      // it when it can't be found any more, several times in a row.
       syncing = false;
-      await guard(_findAccess);
+      final old = sync.space;
+      StudentSpace? now;
+      try {
+        now = await _lookForSpace();
+      } catch (_) {
+        now = old; // offline or similar: keep what we have
+      }
+      if (now != null && now.folderId == old?.folderId) {
+        syncError = 'Your lab folder isn’t ready yet. ChemTrace tries again in a moment.';
+        notifyListeners();
+        return;
+      }
+      _spaceMisses = now == null ? _spaceMisses + 1 : 0;
+      if (now == null && _spaceMisses < 3) {
+        syncError = 'Can’t reach your lab folder right now. ChemTrace tries again in a moment.';
+        notifyListeners();
+        return;
+      }
+      // Moved to a new folder, or access was really taken away.
+      _spaceMisses = 0;
+      await _forgetLabData();
+      await sync.setSpace(now);
       await reload();
       await _decide();
       if (sync.connected) unawaited(syncNow(quiet: true));
@@ -618,6 +671,7 @@ class AppState extends ChangeNotifier {
       syncing = false;
       await reload();
     }
+    if (again) unawaited(syncNow(quiet: true));
     if (sync.labKeyNeedsUpgrade) unawaited(_refreshLabKey());
   }
 
@@ -1249,7 +1303,7 @@ class AppState extends ChangeNotifier {
     }
     final existing = userByEmail(e);
     await db.save('users', {
-      if (existing != null) 'id': existing.id,
+      'id': existing?.id ?? userIdFor(e),
       'email': e,
       'name': name.trim(),
       'degree': degree,
@@ -1326,6 +1380,39 @@ class AppState extends ChangeNotifier {
   }
 
   String? get currentJoinCode => labSettings['join_code'];
+
+  /// The short lab code people type to ask to join. It works until IT
+  /// changes it.
+  String? get labCode => labSettings['lab_code']?.isNotEmpty == true ? labSettings['lab_code'] : null;
+
+  Future<void> makeLabCode({bool quiet = false}) async {
+    await _setSetting('lab_code', LabCode.make());
+    await sync.log('warning', 'Lab code ${quiet ? 'made' : 'changed'} by ${identity?.email}');
+    if (!quiet) say('New lab code made. The old one no longer works.');
+    unawaited(syncNow(quiet: true));
+  }
+
+  /// When this computer sent a join request (null if never).
+  DateTime? joinRequestedAt;
+
+  /// Someone not in ChemTrace yet types the lab code to ask to join.
+  Future<bool> requestToJoin(String code) async {
+    final c = code.trim();
+    if (c.startsWith('CT1-')) return useJoinCode(c);
+    if (!LabCode.looksLike(c)) {
+      say('A lab code has 8 letters and numbers, like 5Ar8-34A8.');
+      return false;
+    }
+    final who = identity;
+    if (who == null) return false;
+    return guard(() async {
+      await sync.requestToJoin(who.email, who.name, c);
+      joinRequestedAt = DateTime.now();
+      await db.setLocal('join_requested', joinRequestedAt!.toIso8601String());
+      notifyListeners();
+      say('Request sent. IT Support will give you a role, and this screen opens ChemTrace by itself.');
+    });
+  }
 
   Future<void> makeJoinCode() async {
     final lab = sync.lab;
@@ -1488,6 +1575,9 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _purgeUser(Rec u, List<String> keys) async {
+    // The record keeps no email once deleted, so remember it on this
+    // computer until their Drive access is taken away.
+    await sync.revokeLater(u.s('email'));
     for (final s in (await db.all('samples')).where((s) => s.s('owner_id') == u.id)) {
       await _purgeSample(s, keys);
     }
@@ -1618,6 +1708,81 @@ class AppState extends ChangeNotifier {
             : 'The lab data was reset, but the files in the lab Drive could not be removed. Check the internet and reset again.',
       );
     });
+  }
+
+  // ---------- one record per Google email ----------
+
+  /// Merges records that share a Google email (made by two computers
+  /// before they synced, by older versions, or by changing an email to one
+  /// that was already in use). The record with the most work keeps its id;
+  /// samples, documents, status, requests and notifications of the others
+  /// move to it, and the others are deleted. Staff computers only.
+  Future<int> mergeDuplicateUsers() async {
+    if (!sync.isStaffDevice) return 0;
+    final all = await db.all('users');
+    final byEmail = <String, List<Rec>>{};
+    for (final u in all) {
+      final e = u.s('email').trim().toLowerCase();
+      if (e.isNotEmpty) (byEmail[e] ??= []).add(u);
+    }
+    var merged = 0;
+    for (final group in byEmail.values.where((g) => g.length > 1)) {
+      final samplesAll = await db.all('samples');
+      final docsAll = await db.all('docs');
+      final reqAll = await db.all('status_requests');
+      final notesAll = await db.all('notifications');
+      int work(Rec u) =>
+          samplesAll.where((x) => x.s('owner_id') == u.id).length +
+          docsAll.where((x) => x.s('owner_id') == u.id).length +
+          reqAll.where((x) => x.s('scholar_id') == u.id).length;
+      group.sort((a, b) {
+        final w = work(b).compareTo(work(a));
+        return w != 0 ? w : a.i('joined_at').compareTo(b.i('joined_at'));
+      });
+      final keep = group.first;
+      final others = group.skip(1).toList();
+      // The role someone was given wins over IT (kept separately, by the
+      // IT email) and over waiting / turned away; the latest one counts.
+      int rank(String r) => Role.assignable.contains(r) ? 3 : (r == Role.it ? 2 : 1);
+      final byRole = [...group]..sort((a, b) {
+        final r = rank(b.s('role')).compareTo(rank(a.s('role')));
+        return r != 0 ? r : b.i('updated_at').compareTo(a.i('updated_at'));
+      });
+      String pick(String col) => [keep, ...others].map((u) => u.s(col)).firstWhere((v) => v.isNotEmpty && v != 'Anonymous', orElse: () => keep.s(col));
+      await db.save('users', {
+        'id': keep.id,
+        'role': byRole.first.s('role'),
+        'name': pick('name'),
+        'degree': pick('degree'),
+        'state': group.any((u) => u.s('state') != 'disabled') ? 'active' : 'disabled',
+        'joined_at': group.map((u) => u.i('joined_at')).where((t) => t > 0).fold<int>(keep.i('joined_at'), (a, b) => a == 0 || b < a ? b : a),
+      });
+      for (final o in others) {
+        for (final x in samplesAll.where((x) => x.s('owner_id') == o.id)) {
+          await db.save('samples', {'id': x.id, 'owner_id': keep.id});
+        }
+        for (final x in docsAll.where((x) => x.s('owner_id') == o.id)) {
+          await db.save('docs', {'id': x.id, 'owner_id': keep.id});
+        }
+        for (final x in reqAll) {
+          if (x.s('scholar_id') == o.id) await db.save('status_requests', {'id': x.id, 'scholar_id': keep.id});
+          if (x.s('from_id') == o.id) await db.save('status_requests', {'id': x.id, 'from_id': keep.id});
+        }
+        for (final x in notesAll.where((x) => x.s('user_id') == o.id)) {
+          await db.save('notifications', {'id': x.id, 'user_id': keep.id});
+        }
+        final st = await db.byId('statuses', o.id);
+        if (st != null && st['deleted'] == 0) {
+          if (await db.byId('statuses', keep.id) == null) await db.save('statuses', {'id': keep.id, 'text': st['text'], 'at': st['at']});
+          await db.wipe('statuses', o.id);
+        }
+        await db.wipe('users', o.id);
+        merged++;
+      }
+      await sync.log('warning', 'Merged ${others.length + 1} records for ${keep.s('email')} into one');
+    }
+    if (merged > 0) await sync.sharingChanged();
+    return merged;
   }
 
   Future<void> fixRecord(String table, String id, Map<String, Object?> patch, String reason) async {

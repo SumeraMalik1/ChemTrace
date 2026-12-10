@@ -7,7 +7,6 @@ import '../../core/app_state.dart';
 import '../../core/config.dart';
 import '../../core/google.dart';
 import '../it/it_unlock.dart';
-import '../mobile/scan_join_code.dart';
 import '../scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -171,14 +170,20 @@ class SignInScreen extends StatefulWidget {
 }
 
 class _SignInScreenState extends State<SignInScreen> {
-  bool _join = false;
   bool _busy = false;
   final _code = TextEditingController();
+
+  Future<void> _send(AppState app) async {
+    if (_code.text.trim().isEmpty) return;
+    setState(() => _busy = true);
+    final ok = await app.requestToJoin(_code.text);
+    if (mounted) setState(() => _busy = false);
+    if (ok) _code.clear();
+  }
 
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
-    final showJoin = _join;
     return _Frame(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -261,55 +266,37 @@ class _SignInScreenState extends State<SignInScreen> {
             const Text('Forgot it, or locked out? Ask IT Support. They can move your profile to a new Google email.', style: small),
             gap(20),
           ],
-          if (!showJoin)
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                style: TextButton.styleFrom(foregroundColor: C.tealText),
-                onPressed: () => setState(() => _join = true),
-                icon: const Icon(Icons.vpn_key_outlined, size: 18),
-                label: Text(widget.needLab ? 'Staff: IT gave me a join code' : 'IT gave me a join code'),
-              ),
-            )
-          else
-            FadeUp(
-              child: Panel(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Field(
-                      'Join code',
-                      hint: 'Only needed if ChemTrace says it can’t find the lab',
-                      child: TextField(
-                        controller: _code,
-                        maxLines: 3,
-                        decoration: const InputDecoration(hintText: 'CT1-…'),
+          if (widget.needLab)
+            Panel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text('Have a lab code?', style: TextStyle(fontWeight: FontWeight.w700)),
+                  gap(4),
+                  const Text('Type the code IT Support or your supervisor gave you, like 5Ar8-34A8, to ask to join.', style: small),
+                  gap(10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _code,
+                          textCapitalization: TextCapitalization.none,
+                          decoration: const InputDecoration(hintText: 'Lab code'),
+                          onSubmitted: (_) => _send(app),
+                        ),
                       ),
-                    ),
-                    gap(10),
-                    if (Platform.isAndroid) ...[
-                      OutlinedButton.icon(
-                        onPressed: () async {
-                          final scanned = await scanJoinCode(context);
-                          if (scanned != null && mounted) setState(() => _code.text = scanned);
-                        },
-                        icon: const Icon(Icons.qr_code_scanner, size: 18),
-                        label: const Text('Scan QR'),
-                      ),
-                      gap(10),
+                      const SizedBox(width: 10),
+                      FilledButton(onPressed: _busy ? null : () => _send(app), child: const Text('Send')),
                     ],
-                    FilledButton(
-                      onPressed: () async {
-                        final ok = await app.useJoinCode(_code.text);
-                        if (ok && mounted) {
-                          setState(() => _join = false);
-                          app.say(app.identity == null ? 'Connected to the lab. Now sign in with Google.' : 'Connected to the lab.');
-                        }
-                      },
-                      child: const Text('Connect to the lab'),
+                  ),
+                  if (app.joinRequestedAt != null) ...[
+                    gap(10),
+                    Text(
+                      'Request sent ${day(app.joinRequestedAt!.millisecondsSinceEpoch)} at ${hm(app.joinRequestedAt!)}. Waiting for IT Support to give you a role.',
+                      style: const TextStyle(color: C.tealText, fontSize: 13, fontWeight: FontWeight.w600),
                     ),
                   ],
-                ),
+                ],
               ),
             ),
           if (widget.needLab) ...[gap(16), TextButton(onPressed: app.signOut, child: const Text('Sign out'))],
@@ -731,7 +718,7 @@ class _SetupWizardState extends State<SetupWizard> {
       if (!mounted) return;
       setState(() => busy = false);
       if (used) {
-        app.say('That folder is already a working ChemTrace lab. Ask its IT Support for a join code instead, or pick a new folder.');
+        app.say('That folder is already a working ChemTrace lab. Sign in normally instead (staff computers find the lab by themselves), or pick a new folder.');
         return;
       }
     }

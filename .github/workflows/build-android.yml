@@ -105,12 +105,14 @@ jobs:
         env:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          LAB_EMAIL: ${{ secrets.LAB_EMAIL }}
         run: |
           flutter build apk --release \
             --build-name="$VERSION" \
             --build-number="${{ github.run_number }}" \
             --dart-define="GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID" \
             --dart-define="GOOGLE_CLIENT_SECRET=$GOOGLE_CLIENT_SECRET" \
+            --dart-define="LAB_EMAIL=$LAB_EMAIL" \
             --dart-define="APP_VERSION=$VERSION"
           mkdir -p dist
           name="ChemTrace-$VERSION"

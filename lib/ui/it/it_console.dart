@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:material_ui/material_ui.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
 import '../../core/app_state.dart';
 import '../../core/config.dart';
@@ -57,7 +56,7 @@ class _ItConsoleState extends State<ItConsole> {
     final pending = app.users.where((u) => u.s('role') == Role.pending).length;
     final tabs = [
       ('accounts', 'Accounts', Icons.group_outlined, pending),
-      ('join', 'Lab key', Icons.key_outlined, app.sync.labKeyNeedsUpgrade ? 1 : 0),
+      ('join', 'Lab code and key', Icons.key_outlined, app.sync.labKeyNeedsUpgrade ? 1 : 0),
       ('code', 'IT code', Icons.pin_outlined, 0),
       ('move', 'Move storage', Icons.drive_file_move_outline, 0),
       ('backups', 'Backups', Icons.backup_outlined, 0),
@@ -364,13 +363,10 @@ class _Join extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
-    final code = app.currentJoinCode;
-    final exp = code == null ? null : JoinCode.expiry(code);
-    final valid = exp != null && exp.isAfter(DateTime.now());
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Text('Lab key and join code', style: h1),
+        const Text('Lab code and key', style: h1),
         gap(6),
         const Text(
           'People sign in with their own Google account. Students then get only their own private folder, once you add them. '
@@ -403,68 +399,44 @@ class _Join extends StatelessWidget {
           ),
         ),
         gap(16),
+        const Text('Lab code', style: h2),
+        gap(4),
         const Text(
-          'Join code: only for a staff computer that can’t find the lab. Never give it to a student, because it opens the whole lab.',
+          'Give this code to new people (for example on WhatsApp). They sign in with their own Google account, type it, '
+          'and appear under Accounts › Waiting for a role. It keeps working until you change it. '
+          'You can also skip the code and add people by email.',
           style: small,
         ),
         gap(10),
         Panel(
-          child: code == null || !valid
-              ? Row(
-                  children: [
-                    const Expanded(child: Text('There is no working join code right now.')),
-                    FilledButton(onPressed: app.makeJoinCode, child: const Text('Make a join code')),
-                  ],
-                )
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        border: Border.all(color: C.line),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: QrImageView(data: code, size: 200, errorCorrectionLevel: QrErrorCorrectLevel.L),
-                    ),
-                    const SizedBox(width: 20),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Text('Paste it on the sign-in screen (IT gave me a join code), or scan the QR code with the phone app.', style: small),
-                          gap(10),
-                          Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(color: C.bgTable, borderRadius: BorderRadius.circular(8)),
-                            child: Text('${code.substring(0, 24)}…', style: const TextStyle(fontFamily: 'Consolas', fontSize: 13)),
-                          ),
-                          gap(8),
-                          Text(
-                            'Works for 7 days · made ${day(int.tryParse(app.labSettings['join_made'] ?? '') ?? 0)} · people who use it still wait for you to give them a role',
-                            style: tiny,
-                          ),
-                          gap(12),
-                          Wrap(
-                            spacing: 10,
-                            children: [
-                              FilledButton.icon(
-                                onPressed: () {
-                                  Clipboard.setData(ClipboardData(text: code));
-                                  app.say('Join code copied.');
-                                },
-                                icon: const Icon(Icons.copy, size: 18),
-                                label: const Text('Copy code'),
-                              ),
-                              OutlinedButton(onPressed: app.makeJoinCode, child: const Text('Make a new code')),
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+          child: Row(
+            children: [
+              Expanded(
+                child: app.labCode == null
+                    ? const Text('There is no lab code yet.')
+                    : SelectableText(app.labCode!, style: const TextStyle(fontFamily: 'Consolas', fontSize: 28, fontWeight: FontWeight.w700, letterSpacing: 2)),
+              ),
+              if (app.labCode != null)
+                FilledButton.icon(
+                  onPressed: () {
+                    Clipboard.setData(ClipboardData(text: app.labCode!));
+                    app.say('Lab code copied.');
+                  },
+                  icon: const Icon(Icons.copy, size: 18),
+                  label: const Text('Copy'),
                 ),
+              const SizedBox(width: 10),
+              OutlinedButton(onPressed: () => app.makeLabCode(), child: Text(app.labCode == null ? 'Make a code' : 'Change code')),
+            ],
+          ),
         ),
+        if (BuildConfig.labEmail.isEmpty) ...[
+          gap(8),
+          const Text(
+            'This build can’t send join requests yet: add the GitHub secret LAB_EMAIL (the lab storage account’s Gmail) and build again. Until then, add people by email.',
+            style: TextStyle(color: C.red, fontSize: 13),
+          ),
+        ],
       ],
     );
   }

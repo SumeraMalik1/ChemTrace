@@ -73,6 +73,7 @@ class DriveStore {
           "name = '${_q(name)}' and '$parent' in parents and trashed = false"
           "${folder ? " and mimeType = '$kFolderMime'" : ''}",
       $fields: 'files(id)',
+      orderBy: 'createdTime',
       pageSize: 1,
     );
     return (r.files?.isNotEmpty ?? false) ? r.files!.first.id : null;
@@ -92,12 +93,22 @@ class DriveStore {
         continue;
       }
       var id = await _find(part, parent, folder: true);
-      id ??= (await api.files.create(
-        drive.File()
-          ..name = part
-          ..mimeType = kFolderMime
-          ..parents = [parent],
-      )).id!;
+      if (id == null) {
+        final made = (await api.files.create(
+          drive.File()
+            ..name = part
+            ..mimeType = kFolderMime
+            ..parents = [parent],
+        )).id!;
+        // Two computers may make the same folder at once: all of them use
+        // the oldest, and an empty extra one goes.
+        id = await _find(part, parent, folder: true) ?? made;
+        if (id != made) {
+          try {
+            await api.files.delete(made);
+          } catch (_) {}
+        }
+      }
       _folders[sofar] = id;
       parent = id;
     }
@@ -280,7 +291,7 @@ class DriveStore {
   /// Finds folders or files ChemTrace tagged, e.g. {'ct': 'space'}.
   static Future<List<drive.File>> findTagged(drive.DriveApi api, Map<String, String> tags) async {
     final q = [for (final e in tags.entries) "appProperties has { key='${_q(e.key)}' and value='${_q(e.value)}' }", 'trashed = false'].join(' and ');
-    final r = await api.files.list(q: q, $fields: 'files(id, name, appProperties, modifiedTime)', pageSize: 50);
+    final r = await api.files.list(q: q, $fields: 'files(id, name, appProperties, modifiedTime)', orderBy: 'createdTime', pageSize: 50);
     return r.files ?? const [];
   }
 

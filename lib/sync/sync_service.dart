@@ -119,6 +119,15 @@ class SyncService {
     await db.setLocal('student_space', s == null ? null : jsonEncode(s.toJson()));
   }
 
+  /// Emails of people deleted on this computer, whose Drive access goes at
+  /// the next sharing check.
+  Future<void> revokeLater(String email) async {
+    if (email.isEmpty) return;
+    final list = ((jsonDecode(await db.local('revoke_emails') ?? '[]') as List).cast<String>())..add(email.toLowerCase());
+    await db.setLocal('revoke_emails', jsonEncode(list));
+    await sharingChanged();
+  }
+
   Future<void> _saveSpaces() => db.setLocal('spaces', jsonEncode(spaces));
 
   /// Staff: check sharing at the next sync (someone was added, changed or removed).
@@ -222,7 +231,9 @@ class SyncService {
         }
         if (newest != null) await db.setLocal('last_pull', newest.toUtc().toIso8601String());
 
-        // 3. Sharing: who may open which folder.
+        // 3. People who asked to join with the lab code, then sharing: who
+        // may open which folder.
+        await _joinRequests(store, api);
         await _ensureSharing(store, api);
 
         // 4. What students' computers wrote in their own folders. Only files
@@ -286,6 +297,106 @@ class SyncService {
     }
   }
 
+  /// Join requests: a person who isn't in ChemTrace yet types the lab code,
+  /// and their computer shares a small request file with the lab storage
+  /// account. A right code puts them on IT's "Waiting for a role" list.
+  /// Google says who owns the file, so nobody can ask in someone else's name.
+  Future<void> _joinRequests(DriveStore store, drive.DriveApi api) async {
+    if (labKeyNeedsUpgrade) return;
+    final code = ((await db.byId('lab_settings', 'lab_code'))?['value'] as String?) ?? '';
+    final r = await api.files.list(
+      q: "sharedWithMe and appProperties has { key='${DriveStore.kTag}' and value='joinreq' } and trashed = false",
+      $fields: 'files(id, owners(emailAddress, displayName), modifiedTime)',
+      pageSize: 100,
+    );
+    for (final f in r.files ?? const <drive.File>[]) {
+      final seenKey = 'jr:${f.id}:${f.modifiedTime?.millisecondsSinceEpoch ?? 0}';
+      if (await db.seenChange(seenKey)) continue;
+      await db.markChangeSeen(seenKey);
+      final owner = f.owners?.firstOrNull;
+      final email = (owner?.emailAddress ?? '').toLowerCase();
+      if (email.isEmpty) continue;
+      Map<String, dynamic> req;
+      try {
+        req = jsonDecode(utf8.decode(await store.download(f.id!))) as Map<String, dynamic>;
+      } catch (_) {
+        continue;
+      }
+      if (code.isEmpty || !LabCode.same((req['code'] as String?) ?? '', code)) {
+        await log('warning', 'Join request from $email with a wrong lab code');
+        continue;
+      }
+      final users = await db.all('users');
+      if (users.any((u) => u.s('email').toLowerCase() == email)) continue;
+      final name = ((req['name'] as String?) ?? '').trim();
+      await db.save('users', {
+        'id': userIdFor(email),
+        'email': email,
+        'name': name.isEmpty ? (owner?.displayName ?? email) : name,
+        'role': Role.pending,
+        'state': 'active',
+        'device': (req['device'] as String?) ?? '',
+        'joined_at': AppDb.now(),
+      });
+      final itEmail = ((await db.byId('lab_settings', 'it_email'))?['value'] as String?)?.toLowerCase();
+      for (final u in users.where((u) => u.s('role') == Role.it || u.s('email').toLowerCase() == itEmail)) {
+        await db.save('notifications', {
+          'user_id': u.id,
+          'icon': 'users',
+          'title': 'New sign-in waiting for a role',
+          'body': '${name.isEmpty ? email : name} · $email used the lab code. Open the IT console to give a role.',
+          'go': 'home',
+          'ref': '',
+          'at': AppDb.now(),
+          'read': 0,
+        });
+      }
+      await log('info', 'Join request from $email accepted; waiting for a role');
+    }
+  }
+
+  /// Sends a join request from this computer (signed in as [email]).
+  Future<void> requestToJoin(String email, String name, String code) async {
+    if (BuildConfig.labEmail.isEmpty) {
+      throw StateError('This copy of ChemTrace can’t send join requests. Ask your supervisor or IT Support to add $email instead.');
+    }
+    await withPersonal((api) async {
+      final body = utf8.encode(jsonEncode({'email': email, 'name': name, 'code': code.trim(), 'device': deviceName, 'at': DateTime.now().toUtc().toIso8601String()}));
+      final mine = await api.files.list(
+        q: "'me' in owners and appProperties has { key='${DriveStore.kTag}' and value='joinreq' } and trashed = false",
+        $fields: 'files(id)',
+        pageSize: 1,
+      );
+      final media = drive.Media(Stream.value(body), body.length, contentType: 'application/json');
+      String id;
+      if (mine.files?.isNotEmpty ?? false) {
+        id = mine.files!.first.id!;
+        await api.files.update(drive.File(), id, uploadMedia: media);
+      } else {
+        id = (await api.files.create(
+          drive.File()
+            ..name = 'ChemTrace join request.json'
+            ..appProperties = {DriveStore.kTag: 'joinreq'},
+          uploadMedia: media,
+          $fields: 'id',
+        )).id!;
+      }
+      try {
+        await api.permissions.create(
+          drive.Permission()
+            ..type = 'user'
+            ..role = 'reader'
+            ..emailAddress = BuildConfig.labEmail,
+          id,
+          sendNotificationEmail: false,
+        );
+      } on drive.DetailedApiRequestError catch (e) {
+        // Already shared is fine.
+        if (e.status != 400 && e.status != 409) rethrow;
+      }
+    });
+  }
+
   String? _ownerOfChanges(List<String>? parents) {
     for (final e in spaces.entries) {
       if (e.key == kPublic || e.key == 'key') continue;
@@ -319,6 +430,15 @@ class SyncService {
     final students = active.where((u) => u.s('role') == Role.student).toList();
     final staff = active.where((u) => kStaffRoles.contains(u.s('role'))).toList();
     final members = [...students, ...staff];
+    final known = {
+      for (final u in all)
+        if (u.s('email').isNotEmpty) u.s('email').toLowerCase(),
+      // Deleted people keep no email; their folder or this computer
+      // remembers it.
+      for (final e in spaces.entries)
+        if (all.any((u) => u.id == e.key && u['deleted'] == 1)) e.value['email'] ?? '',
+      ...(jsonDecode(await db.local('revoke_emails') ?? '[]') as List).cast<String>(),
+    };
 
     Future<void> setReaders(String fileId, Iterable<String> emails, String role) async {
       final want = {for (final e in emails) e.toLowerCase()}..remove(owner);
@@ -335,6 +455,9 @@ class SyncService {
       }
       for (final e in have.entries) {
         if (want.contains(e.key) || e.key == owner || e.value.$2 == 'owner') continue;
+        // Only take access from people this computer knows about, so a
+        // computer that is behind never locks someone out.
+        if (!known.contains(e.key)) continue;
         try {
           await store.unshare(fileId, e.value.$1);
         } catch (_) {}
@@ -382,13 +505,15 @@ class SyncService {
       await setReaders(folder, [email], 'writer');
     }
     // Students who left or became staff lose their folder's sharing; the
-    // folders of people who were deleted go.
+    // folders of people who were deleted go. A folder whose person this
+    // computer doesn't know (yet) is left alone.
     for (final uid in _studentIds.toList()) {
       if (students.any((u) => u.id == uid)) continue;
+      final row = all.where((u) => u.id == uid).firstOrNull;
+      if (row == null) continue;
       final folder = spaces[uid]!['folder']!;
-      final gone = !all.any((u) => u.id == uid && u['deleted'] == 0);
       try {
-        if (gone) {
+        if (row['deleted'] == 1) {
           await api.files.delete(folder);
         } else {
           await setReaders(folder, const [], 'writer');
@@ -400,6 +525,7 @@ class SyncService {
 
     // New folders get everything the student already has.
     if (fresh.isNotEmpty || newPublic) await writeSnapshots(store, api, only: {...fresh, if (newPublic) kPublic});
+    await db.setLocal('revoke_emails', null);
     await db.setLocal('sharing_checked', today);
   }
 

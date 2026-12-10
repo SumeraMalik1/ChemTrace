@@ -68,14 +68,19 @@ people can use it. That is fine for one lab. In the Google Auth Platform, set th
 2. On the sign-in screen press **IT: set up ChemTrace →**.
 3. Sign in with the lab's Google storage account, choose **ChemTrace Lab Data** (new folder),
    keep daily backups on, and choose an IT code of at least 6 digits.
-4. Add people (IT console › Accounts, or the supervisor under Users and roles) with their Google email
-   and role.
+4. Share the **lab code** (IT console › Lab code and key), a short code like `5Ar8-34A8` that works
+   until IT changes it. Or add people directly (IT console › Accounts, or the supervisor under Users
+   and roles) with their Google email and role.
 
 Everyone else installs ChemTrace and signs in with their own Google account. Until they are added,
-they see a short "Almost there" screen that checks again every 2 minutes.
+they see an "Almost there" screen where they can type the lab code. That shares a small request
+file from their own Drive with the lab storage account; a staff computer checks the code and puts
+them under **Waiting for a role**. Google says who owns the file, so nobody can ask in someone
+else's name. The screen checks every 2 minutes and opens ChemTrace once they have a role.
 
-Join codes (IT console › Lab key) are only for a staff computer that can't find the lab. They
-contain the lab key, so never give one to a student.
+Each Google email has one record. If two computers added the same person before syncing (or an
+older version did), staff computers merge the records: work moves to one of them, and the role
+that was given wins. IT access goes with the IT email, not the role.
 
 ## Building the Windows installer
 
@@ -84,6 +89,7 @@ The build runs only when started by hand.
 1. In GitHub open **Settings › Secrets and variables › Actions** and make sure these secrets exist:
    - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`: from Google Cloud Console, an OAuth client of type
      **Desktop app**.
+   - `LAB_EMAIL`: the lab storage account's Gmail. Join requests made with the lab code go to it.
 2. Open **Actions › Build Windows app › Run workflow**, type a version number and press **Run workflow**.
 3. When it finishes, open the run and download **ChemTrace-Windows-<version>** under **Artifacts**.
    It holds `ChemTrace-Setup-<version>.exe` (the installer) and a portable zip.

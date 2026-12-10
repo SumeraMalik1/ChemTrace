@@ -2,9 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:qr_flutter/qr_flutter.dart';
 
-import '../../core/config.dart';
 import '../../core/app_state.dart';
 import '../../core/db.dart';
 import '../../core/models.dart';
@@ -14,7 +12,7 @@ import '../widgets.dart';
 
 const _idle = Duration(minutes: 2);
 
-/// The IT console on a phone: people waiting for a role and the join code.
+/// The IT console on a phone: people waiting for a role and the lab code.
 /// Everything else (IT code, backups, logs, moving storage, fixing records)
 /// stays in the console on Windows.
 class MobileItConsole extends StatefulWidget {
@@ -54,9 +52,7 @@ class _MobileItConsoleState extends State<MobileItConsole> {
     final app = AppScope.of(context);
     final left = _idle - DateTime.now().difference(_last);
     final pending = app.users.where((u) => u.s('role') == Role.pending).toList();
-    final code = app.currentJoinCode;
-    final exp = code == null ? null : JoinCode.expiry(code);
-    final valid = exp != null && exp.isAfter(DateTime.now());
+    final code = app.labCode;
 
     return Listener(
       onPointerDown: (_) => _last = DateTime.now(),
@@ -160,22 +156,14 @@ class _MobileItConsoleState extends State<MobileItConsole> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Text('Join code', style: h2),
+                    const Text('Lab code', style: h2),
                     gap(4),
-                    const Text('Only for a staff phone that can’t find the lab: scan it on the sign-in screen (IT gave me a join code › Scan QR). Never give it to a student, because it opens the whole lab.', style: small),
+                    const Text('New people sign in with Google, type this code, and wait here for a role. It works until you change it.', style: small),
                     gap(12),
-                    if (code == null || !valid)
-                      FilledButton(onPressed: app.makeJoinCode, child: const Text('Make a join code'))
+                    if (code == null)
+                      FilledButton(onPressed: () => app.makeLabCode(), child: const Text('Make a lab code'))
                     else ...[
-                      Center(
-                        child: Container(
-                          padding: const EdgeInsets.all(8),
-                          color: Colors.white,
-                          child: QrImageView(data: code, size: 220, errorCorrectionLevel: QrErrorCorrectLevel.L),
-                        ),
-                      ),
-                      gap(8),
-                      Text('Works for 7 days · made ${day(int.tryParse(app.labSettings['join_made'] ?? '') ?? 0)}', style: tiny, textAlign: TextAlign.center),
+                      Center(child: SelectableText(code, style: const TextStyle(fontSize: 30, fontWeight: FontWeight.w700, letterSpacing: 2))),
                       gap(10),
                       Row(
                         children: [
@@ -183,7 +171,7 @@ class _MobileItConsoleState extends State<MobileItConsole> {
                             child: OutlinedButton.icon(
                               onPressed: () {
                                 Clipboard.setData(ClipboardData(text: code));
-                                app.say('Join code copied. Send it privately, never in a public group.');
+                                app.say('Lab code copied.');
                               },
                               icon: const Icon(Icons.copy, size: 18),
                               label: const Text('Copy'),
@@ -191,7 +179,7 @@ class _MobileItConsoleState extends State<MobileItConsole> {
                           ),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: OutlinedButton(onPressed: app.makeJoinCode, child: const Text('New code')),
+                            child: OutlinedButton(onPressed: () => app.makeLabCode(), child: const Text('Change code')),
                           ),
                         ],
                       ),
