@@ -2,9 +2,6 @@
     <!-- Sync with the lab Google Drive and Google sign-in. -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
-    <!-- Scanning the join code QR. Asked only when Scan QR is pressed. -->
-    <uses-permission android:name="android.permission.CAMERA"/>
-    <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <application
         android:label="ChemTrace"
         android:name="${applicationName}"

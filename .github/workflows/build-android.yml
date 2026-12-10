@@ -107,7 +107,7 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           LAB_EMAIL: ${{ secrets.LAB_EMAIL }}
         run: |
-          flutter build apk --release \
+          flutter build apk --release --target-platform android-arm64 \
             --build-name="$VERSION" \
             --build-number="${{ github.run_number }}" \
             --dart-define="GOOGLE_CLIENT_ID=$GOOGLE_CLIENT_ID" \
