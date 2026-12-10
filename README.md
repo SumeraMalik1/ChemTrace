@@ -51,6 +51,15 @@ Drive. Google then decides what each computer can open:
   with technical skills. What a student's computer writes is checked by staff computers: it can
   only change that student's own work (not roles, settings, or other students' data).
 
+**Every file is lab property.** A file a student uploads is offered to the lab storage account
+straight away (Google's ownership transfer), and the next staff computer to sync accepts it. From
+then on the lab owns it and it uses the lab's storage; the student can open it and upload new
+versions but can't delete it. Staff computers also keep a lab-only copy under `files/`. Results,
+reviews and reports that staff upload belong to the lab from the start.
+
+Opening a file decrypts it to a hidden temporary copy for Word or the PDF reader; ChemTrace wipes
+those copies when it closes and again at the next start.
+
 Staff computers create and share the student folders by themselves when someone is added, and take
 access away when someone leaves or changes role. If a student signs in on a staff computer, the lab
 key and everyone's data are removed from that computer first.

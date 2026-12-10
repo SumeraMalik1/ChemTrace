@@ -244,6 +244,7 @@ class SyncService {
           final sinceS = rawS == null ? from : DateTime.parse(rawS).subtract(const Duration(minutes: 10));
           DateTime? newestS = rawS == null ? null : DateTime.parse(rawS);
           var discovered = false;
+          final touched = <String>{};
           for (final f in await store.studentChangesSince(sinceS)) {
             if (await db.seenChange(f.id!)) continue;
             var uid = _ownerOfChanges(f.parents);
@@ -253,6 +254,7 @@ class SyncService {
               uid = _ownerOfChanges(f.parents);
             }
             if (uid != null) {
+              touched.add(uid);
               final data = jsonDecode(utf8.decode(await store.download(f.id!))) as Map<String, dynamic>;
               final rows = await rowsFromStudent(uid, (data['tables'] as Map).cast<String, dynamic>(), db.byId);
               pulled += await db.merge(rows);
@@ -262,6 +264,8 @@ class SyncService {
             if (created != null && (newestS == null || created.isAfter(newestS))) newestS = created;
           }
           if (newestS != null) await db.setLocal('last_pull_students', newestS.toUtc().toIso8601String());
+          // New uploads come with new rows: take those files over now.
+          await _claimFiles(store, api, touched);
         }
 
         // 5. Say this device is alive (at most every 6 hours), then push.
@@ -567,6 +571,7 @@ class SyncService {
       }
     }
     await writeSnapshots(store, api);
+    await _claimFiles(store, api, _studentIds);
     for (final s in spaces.entries) {
       if (s.key == 'key') continue;
       try {
@@ -631,6 +636,9 @@ class SyncService {
         }
         final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
         if (await db.local('backup_checked') != today) {
+          try {
+            await _offerAll(api, mine, sp);
+          } catch (_) {}
           // Once a day, also merge the fresh snapshots, in case a change
           // file was missed.
           for (final s in [pub, mine]) {
@@ -670,6 +678,72 @@ class SyncService {
     }
   }
 
+  /// The lab storage account's email, as owner of the student's folder.
+  Future<String?> _labOwner(drive.DriveApi api, StudentSpace sp) async {
+    final known = await db.local('lab_owner_email');
+    if (known != null) return known;
+    final f = await api.files.get(sp.folderId, $fields: 'owners(emailAddress)') as drive.File;
+    final e = f.owners?.firstOrNull?.emailAddress?.toLowerCase();
+    if (e != null) await db.setLocal('lab_owner_email', e);
+    return e;
+  }
+
+  /// Student computers, once a day: offer the lab every file and folder
+  /// this student still owns in their lab folder (older uploads too).
+  Future<void> _offerAll(drive.DriveApi api, DriveStore mine, StudentSpace sp) async {
+    final to = await _labOwner(api, sp);
+    if (to == null) return;
+    final ids = <String>[];
+    for (final path in ['files', ...kBlobKinds.map((k) => 'files/$k')]) {
+      final id = await mine.folder(path);
+      if (await mine.ownedByMe(id)) ids.add(id);
+      if (path != 'files') ids.addAll((await mine.children(id, onlyMine: true)).map((f) => f.id!));
+    }
+    for (final id in ids) {
+      if (await db.seenChange('offer:$id')) continue;
+      try {
+        await mine.offerOwnership(id, to);
+        await db.markChangeSeen('offer:$id');
+      } catch (e) {
+        await log('error', 'Could not hand a file over to the lab: $e');
+      }
+    }
+  }
+
+  /// Staff computers: accept the files students offered, so the lab owns
+  /// them and they use the lab's storage. A lab-only copy is also kept in
+  /// the lab folder, which students can't open or change.
+  Future<int> _claimFiles(DriveStore store, drive.DriveApi api, Iterable<String> uids) async {
+    if (labKeyNeedsUpgrade) return 0;
+    final me = lab!.accountEmail;
+    var n = 0;
+    for (final uid in uids) {
+      final folder = spaces[uid]?['folder'];
+      if (folder == null) continue;
+      final space = DriveStore(api, folder);
+      try {
+        for (final path in ['files', ...kBlobKinds.map((k) => 'files/$k')]) {
+          final id = await space.folder(path);
+          if (!await space.ownedByMe(id)) await space.acceptOwnership(id, me);
+          if (path == 'files') continue;
+          final kind = path.substring('files/'.length);
+          for (final f in await space.children(id)) {
+            if (f.mimeType == kFolderMime) continue;
+            if (f.ownedByMe != true && !await space.acceptOwnership(f.id!, me)) continue;
+            if (f.ownedByMe == true) continue; // handled before
+            final key = '$kind/${f.name}';
+            if (await store.blobId(key) == null) await store.copyBlobIn(f.id!, key);
+            n++;
+          }
+        }
+      } catch (e) {
+        await log('error', 'Could not take over a student’s files: $e');
+      }
+    }
+    if (n > 0) await log('info', 'The lab took over $n files students uploaded');
+    return n;
+  }
+
   // ---------- stored files ----------
 
   /// Uploads a file. On a staff computer, a file that belongs to a student
@@ -677,7 +751,17 @@ class SyncService {
   Future<String> putBlob(String kind, String name, List<int> bytes, {String? owner}) async {
     if (lab == null) {
       final sp = space ?? (throw StateError('This computer is not connected to the lab yet.'));
-      return withPersonal((api) => DriveStore(api, sp.folderId).putBlob(kind, name, bytes));
+      return withPersonal((api) async {
+        final mine = DriveStore(api, sp.folderId);
+        final key = await mine.putBlob(kind, name, bytes);
+        // The file belongs to the lab: hand it over straight away. If this
+        // fails (offline), the daily check hands it over later.
+        try {
+          final to = await _labOwner(api, sp);
+          if (to != null && mine.lastBlobId != null) await mine.offerOwnership(mine.lastBlobId!, to);
+        } catch (_) {}
+        return key;
+      });
     }
     return withStore((store, api) async {
       final key = await store.putBlob(kind, name, bytes);

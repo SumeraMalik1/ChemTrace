@@ -1,3 +1,4 @@
+import 'dart:ui' show AppExitResponse;
 import 'package:material_ui/material_ui.dart';
 
 import 'core/app_state.dart';
@@ -14,6 +15,14 @@ Future<void> main() async {
   final db = await AppDb.open();
   final app = AppState(db);
   runApp(ChemTraceApp(app: app));
+  // Wipe the temporary copies of opened files when ChemTrace closes.
+  AppLifecycleListener(
+    onExitRequested: () async {
+      await app.wipeOpenCopies();
+      return AppExitResponse.exit;
+    },
+    onDetach: app.wipeOpenCopies,
+  );
   await app.boot();
 }
 

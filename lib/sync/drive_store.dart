@@ -247,9 +247,62 @@ class DriveStore {
     final parent = await folder('files/$kind');
     final safe = fileName.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
     final stored = key == null ? '${DateTime.now().millisecondsSinceEpoch}_$safe' : key.substring(key.indexOf('/') + 1);
-    await upload(parent, stored, bytes);
+    lastBlobId = await upload(parent, stored, bytes);
     return '$kind/$stored';
   }
+
+  /// The Drive id of the file the last putBlob stored.
+  String? lastBlobId;
+
+  // ---------- ownership: every file belongs to the lab ----------
+
+  /// The student's computer offers a file it uploaded to the lab storage
+  /// account. Google only moves ownership once the lab accepts.
+  Future<void> offerOwnership(String fileId, String toEmail) async {
+    final p = drive.Permission()
+      ..type = 'user'
+      ..role = 'writer'
+      ..emailAddress = toEmail
+      ..pendingOwner = true;
+    try {
+      await api.permissions.create(p, fileId, sendNotificationEmail: false);
+    } on drive.DetailedApiRequestError catch (e) {
+      // Some accounts must be told by email; ask again with Google's email.
+      if (e.status != 400 && e.status != 403) rethrow;
+      await api.permissions.create(p, fileId);
+    }
+  }
+
+  /// The lab accepts a file a student offered. Returns false if there is no
+  /// offer (yet).
+  Future<bool> acceptOwnership(String fileId, String myEmail) async {
+    final r = await api.permissions.list(fileId, $fields: 'permissions(id, emailAddress, role, pendingOwner)');
+    final mine = (r.permissions ?? const <drive.Permission>[])
+        .where((p) => (p.emailAddress ?? '').toLowerCase() == myEmail.toLowerCase() && p.pendingOwner == true)
+        .firstOrNull;
+    if (mine == null) return false;
+    await api.permissions.update(drive.Permission()..role = 'owner', fileId, mine.id!, transferOwnership: true);
+    return true;
+  }
+
+  /// Files and folders directly in a folder, with whether this account owns them.
+  Future<List<drive.File>> children(String parent, {bool onlyMine = false}) async {
+    final out = <drive.File>[];
+    String? page;
+    do {
+      final r = await api.files.list(
+        q: "'$parent' in parents and trashed = false${onlyMine ? " and 'me' in owners" : ''}",
+        $fields: 'nextPageToken, files(id, name, mimeType, ownedByMe)',
+        pageSize: 500,
+        pageToken: page,
+      );
+      out.addAll(r.files ?? const []);
+      page = r.nextPageToken;
+    } while (page != null);
+    return out;
+  }
+
+  Future<bool> ownedByMe(String fileId) async => ((await api.files.get(fileId, $fields: 'ownedByMe')) as drive.File).ownedByMe ?? false;
 
   /// Is a stored file in this folder tree?
   Future<String?> blobId(String key) async {

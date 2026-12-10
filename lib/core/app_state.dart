@@ -76,6 +76,7 @@ class AppState extends ChangeNotifier {
     await sync.init();
     _vault = FileVault(await DeviceSecrets.dbKey());
     await _dropOldCache();
+    await wipeOpenCopies();
     final idRaw = await db.local('identity');
     if (idRaw != null) identity = GoogleIdentity.fromJson(jsonDecode(idRaw) as Map<String, dynamic>);
     introSeen = !Platform.isAndroid || await db.local('intro_seen') == '1';
@@ -107,6 +108,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     _timer?.cancel();
+    unawaited(wipeOpenCopies());
     super.dispose();
   }
 
@@ -811,11 +813,44 @@ class AppState extends ChangeNotifier {
     await guard(() async {
       final key = ref['k'] as String;
       final bytes = await _blob(key, ref['n'] as String);
-      // Open a copy with the real file name in Downloads/ChemTrace.
-      final out = await _downloadsPath(ref['n'] as String);
+      // Word or a PDF reader needs a readable file: a hidden temporary copy
+      // that ChemTrace wipes when it closes (and at the next start).
+      final out = await _openCopyPath(ref['n'] as String);
       await File(out).writeAsBytes(bytes);
       await _open(out);
     });
+  }
+
+  Future<Directory> _openDir() async => Directory(p.join((await getTemporaryDirectory()).path, 'ChemTrace-open'));
+
+  Future<String> _openCopyPath(String name) async {
+    final dir = Directory(p.join((await _openDir()).path, '${AppDb.now()}'));
+    await dir.create(recursive: true);
+    return p.join(dir.path, name.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_'));
+  }
+
+  /// Deletes the temporary copies of opened files. A file still open in
+  /// another app can't be deleted yet; it goes next time.
+  Future<void> wipeOpenCopies() async {
+    try {
+      final dir = await _openDir();
+      if (!await dir.exists()) return;
+      await for (final e in dir.list(recursive: true)) {
+        if (e is File) {
+          try {
+            final bytes = await e.length();
+            // Overwrite before deleting, so the plain copy doesn't linger.
+            await e.writeAsBytes(List.filled(bytes, 0), flush: true);
+            await e.delete();
+          } catch (_) {}
+        }
+      }
+      await for (final e in dir.list()) {
+        try {
+          await e.delete(recursive: true);
+        } catch (_) {}
+      }
+    } catch (_) {}
   }
 
   /// Opens a file in the app that handles it (Word, a PDF viewer...).
