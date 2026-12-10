@@ -236,7 +236,23 @@ class AppState extends ChangeNotifier {
 
   Future<void> signIn() async {
     if (Platform.isAndroid) {
-      await guard(() async => _setIdentity(await AndroidGoogleSignIn.signIn()));
+      await guard(() async {
+        GoogleIdentity who;
+        try {
+          who = await AndroidGoogleSignIn.signIn();
+        } on AndroidSignInNotRegistered {
+          // The phone's account picker needs the Android client in Google
+          // Cloud. Without it, sign in through the browser instead, with the
+          // same Google client the Windows app uses.
+          final id = clientId;
+          if (id == null) {
+            throw StateError('Google does not recognise this copy of ChemTrace yet. Ask IT Support to add the Android app in Google Cloud.');
+          }
+          say('Finish signing in in the browser, then come back to ChemTrace.');
+          who = await GoogleAuth.signIn(id);
+        }
+        await _setIdentity(who);
+      });
       return;
     }
     final id = clientId;

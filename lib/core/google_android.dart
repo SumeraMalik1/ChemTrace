@@ -5,6 +5,12 @@ import 'package:http/http.dart' as http;
 
 import 'google.dart';
 
+/// Google answered that this app (package name and signing key) is not
+/// registered as an Android OAuth client in the lab's Google Cloud project.
+class AndroidSignInNotRegistered implements Exception {
+  const AndroidSignInNotRegistered();
+}
+
 /// Google sign-in on Android phones. Android shows its own account picker,
 /// so no browser opens. Google recognises the app by its package name and
 /// signing key (the Android OAuth client in Google Cloud), so no client ID
@@ -33,15 +39,13 @@ class AndroidGoogleSignIn {
       // Android OAuth client in the lab's Google Cloud project.
       final text = '${e.description} ${e.details}';
       if (text.contains('UNREGISTERED_ON_API_CONSOLE') || text.contains('DEVELOPER_ERROR') || text.contains('[10]')) {
-        throw StateError(
-          'Google does not recognise this copy of ChemTrace yet. IT Support needs to add the Android app in Google Cloud, '
-          'and this APK must be the signed build from GitHub (not a test build).',
-        );
+        throw const AndroidSignInNotRegistered();
+      }
+      if (e.code == GoogleSignInExceptionCode.clientConfigurationError || e.code == GoogleSignInExceptionCode.providerConfigurationError) {
+        throw const AndroidSignInNotRegistered();
       }
       throw StateError(switch (e.code) {
         GoogleSignInExceptionCode.canceled => 'Sign-in was cancelled. Press Sign in with Google to try again.',
-        GoogleSignInExceptionCode.clientConfigurationError || GoogleSignInExceptionCode.providerConfigurationError =>
-          'Google does not recognise this copy of ChemTrace yet. Ask IT Support to add the Android app in Google Cloud.',
         _ => 'Google sign-in did not finish (${e.description ?? e.code.name}). Check the internet and try again.',
       });
     }

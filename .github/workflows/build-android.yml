@@ -119,8 +119,11 @@ jobs:
           name="ChemTrace-$VERSION"
           [ "$SIGNED" = "yes" ] || name="$name-test-build"
           cp build/app/outputs/flutter-apk/app-release.apk "dist/$name.apk"
-          echo "Signing key fingerprint (must match Google Cloud):"
-          keytool -printcert -jarfile "dist/$name.apk" | grep -E "SHA1|SHA256" || true
+          # Show the APK's real signing fingerprint on the run's summary page.
+          # Google Cloud's Android client must have this SHA-1.
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          sha1=$("$apksigner" verify --print-certs "dist/$name.apk" | grep -m1 'SHA-1 digest' | awk '{print $NF}' | tr 'a-f' 'A-F' | sed 's/../&:/g; s/:$//' || true)
+          echo "::notice title=Signing key SHA-1::$sha1 (package pk.edu.gscwu.chemtrace)"
           rm -f android/key.properties android/chemtrace-release.jks
 
       - uses: actions/upload-artifact@v7
