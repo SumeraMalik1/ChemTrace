@@ -40,15 +40,14 @@ class Panel extends StatelessWidget {
   final Border? border;
 
   @override
-  Widget build(BuildContext context) => Container(
+  Widget build(BuildContext context) => SizedBox(
     width: double.infinity,
-    padding: padding,
-    decoration: BoxDecoration(
+    // A Material (not a coloured box) so list tiles inside show their ink.
+    child: Material(
       color: color ?? Colors.white,
-      borderRadius: BorderRadius.circular(14),
-      border: border ?? Border.all(color: C.line),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: (border ?? Border.all(color: C.line)).top),
+      child: Padding(padding: padding, child: child),
     ),
-    child: child,
   );
 }
 

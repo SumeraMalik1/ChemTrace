@@ -143,6 +143,20 @@ class AppDb {
     onChange?.call();
   }
 
+  /// Deletes a row for good: every value is cleared and only a deleted
+  /// marker stays, so other devices learn about it at their next sync.
+  Future<void> wipe(String table, String id) async {
+    final existing = await byId(table, id);
+    if (existing == null) return;
+    await db.update(
+      table,
+      {for (final c in kSchema[table]!) c: null, 'deleted': 1, 'updated_at': _stamp(existing), 'dirty': 1},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+    onChange?.call();
+  }
+
   /// A new timestamp that is always later than the row's current one,
   /// so a local edit wins even if this computer's clock is behind.
   int _stamp(Rec? existing) {
@@ -214,6 +228,12 @@ class AppDb {
           final remoteTs = (r['updated_at'] as num?)?.toInt() ?? 0;
           if (local.isEmpty || ((local.first['updated_at'] as int?) ?? 0) < remoteTs) {
             r['dirty'] = 0;
+            // A deleted row arrives with its values cleared; clear them here too.
+            if ((r['deleted'] as num?)?.toInt() == 1) {
+              for (final c in kSchema[t]!) {
+                r.putIfAbsent(c, () => null);
+              }
+            }
             await txn.insert(t, r, conflictAlgorithm: ConflictAlgorithm.replace);
             changed++;
           }

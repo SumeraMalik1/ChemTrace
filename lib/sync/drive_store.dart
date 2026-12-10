@@ -198,6 +198,33 @@ class DriveStore {
     return download(id);
   }
 
+  /// Deletes a stored file for good. Returns false if it was not there.
+  Future<bool> deleteBlob(String key) async {
+    final slash = key.indexOf('/');
+    if (slash < 0) return false;
+    final parent = await folder('files/${key.substring(0, slash)}');
+    final id = await _find(key.substring(slash + 1), parent);
+    if (id == null) return false;
+    await api.files.delete(id);
+    return true;
+  }
+
+  /// Deletes every file in a folder such as "files/results" or "Backups".
+  Future<int> emptyFolder(String path) async {
+    final parent = await folder(path);
+    var n = 0;
+    String? page;
+    do {
+      final r = await api.files.list(q: "'$parent' in parents and trashed = false", $fields: 'nextPageToken, files(id)', pageSize: 500, pageToken: page);
+      for (final f in r.files ?? const <drive.File>[]) {
+        await api.files.delete(f.id!);
+        n++;
+      }
+      page = r.nextPageToken;
+    } while (page != null);
+    return n;
+  }
+
   // ---------- backups ----------
 
   static String backupName(DateTime d) => 'backup-${DateFormat('yyyy-MM-dd').format(d)}.json';

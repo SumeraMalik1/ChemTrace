@@ -163,6 +163,7 @@ class AppState extends ChangeNotifier {
       await fn();
       return true;
     } catch (e) {
+      debugPrint('ChemTrace: $e');
       final text = e is StateError
           ? e.message
           : e is FormatException
@@ -1119,6 +1120,224 @@ class AppState extends ChangeNotifier {
       await makeJoinCode();
       progress(1, 'Done');
       await syncNow(quiet: true);
+    });
+  }
+
+  // ---------- permanent delete (IT Support) ----------
+
+  List<String> _keysIn(Rec r, List<String> cols) {
+    final keys = <String>[];
+    void add(Object? f) {
+      if (f is Map && f['k'] is String) keys.add(f['k'] as String);
+    }
+
+    for (final c in cols) {
+      final v = r[c];
+      if (v is String && v.startsWith('[')) {
+        r.list(c).forEach(add);
+      } else {
+        add(r.fileRef(c));
+      }
+    }
+    return keys;
+  }
+
+  /// What would go with a row, for the confirmation message.
+  String deleteSummary(String table, String id) {
+    switch (table) {
+      case 'samples':
+        final ts = tests.where((t) => t.s('sample_id') == id).toList();
+        final files = ts.fold<int>(0, (a, t) => a + _keysIn(t, ['files_json', 'replaced_json', 'attachment_json']).length);
+        return '${ts.length} tests and $files files go with it.';
+      case 'tests':
+        final t = tests.where((t) => t.id == id).toList();
+        return t.isEmpty ? '' : '${_keysIn(t.first, ['files_json', 'replaced_json', 'attachment_json']).length} files go with it.';
+      case 'docs':
+        final d = doc(id);
+        return d == null ? '' : '${_keysIn(d, ['versions_json', 'review_file_json', 'plag_file_json']).length} files go with it. Linked samples stay.';
+      case 'users':
+        final ns = samples.where((x) => x.s('owner_id') == id).length;
+        final nd = docs.where((x) => x.s('owner_id') == id).length;
+        return 'Their $ns sample batches, $nd theses and articles, status, requests and notifications go with them.';
+      default:
+        return '';
+    }
+  }
+
+  Future<void> _deleteBlobs(List<String> keys) async {
+    if (keys.isEmpty) return;
+    try {
+      await _deleteBlobsNow(keys);
+    } catch (e) {
+      await sync.log('error', 'Could not remove ${keys.length} files from the lab Drive: $e');
+    }
+  }
+
+  Future<void> _deleteBlobsNow(List<String> keys) async {
+    await sync.withStore((store, api) async {
+      for (final k in keys) {
+        try {
+          await store.deleteBlob(k);
+        } catch (_) {}
+        try {
+          final f = File(await _cachePath(k));
+          if (await f.exists()) await f.delete();
+        } catch (_) {}
+      }
+    });
+  }
+
+  Future<void> _purgeTest(Rec t, List<String> keys) async {
+    keys.addAll(_keysIn(t, ['files_json', 'replaced_json', 'attachment_json']));
+    for (final d in await db.all('docs')) {
+      final ex = d.list('excluded_json').cast<String>().toList();
+      if (ex.remove(t.id)) await db.save('docs', {'id': d.id, 'excluded_json': ex});
+    }
+    await db.wipe('tests', t.id);
+  }
+
+  Future<void> _purgeSample(Rec s, List<String> keys) async {
+    for (final t in (await db.all('tests')).where((t) => t.s('sample_id') == s.id)) {
+      await _purgeTest(t, keys);
+    }
+    for (final d in await db.all('docs')) {
+      final ids = d.list('sample_ids_json').cast<String>().toList();
+      if (ids.remove(s.id)) await db.save('docs', {'id': d.id, 'sample_ids_json': ids});
+    }
+    await db.wipe('samples', s.id);
+  }
+
+  Future<void> _purgeDoc(Rec d, List<String> keys) async {
+    keys.addAll(_keysIn(d, ['versions_json', 'review_file_json', 'plag_file_json']));
+    for (final s in (await db.all('samples')).where((s) => s.s('doc_id') == d.id)) {
+      await db.save('samples', {'id': s.id, 'doc_id': ''});
+    }
+    for (final q in (await db.all('status_requests')).where((q) => q.s('item') == d.s('title'))) {
+      await db.wipe('status_requests', q.id);
+    }
+    await db.wipe('docs', d.id);
+  }
+
+  Future<void> _purgeUser(Rec u, List<String> keys) async {
+    for (final s in (await db.all('samples')).where((s) => s.s('owner_id') == u.id)) {
+      await _purgeSample(s, keys);
+    }
+    for (final d in (await db.all('docs')).where((d) => d.s('owner_id') == u.id)) {
+      await _purgeDoc(d, keys);
+    }
+    await db.wipe('statuses', u.id);
+    for (final q in (await db.all('status_requests')).where((q) => q.s('scholar_id') == u.id || q.s('from_id') == u.id)) {
+      await db.wipe('status_requests', q.id);
+    }
+    for (final n in (await db.all('notifications')).where((n) => n.s('user_id') == u.id)) {
+      await db.wipe('notifications', n.id);
+    }
+    await db.wipe('users', u.id);
+  }
+
+  /// Deletes a record and everything that belongs to it, on every device and
+  /// in the lab Drive. Cannot be undone, apart from restoring a backup.
+  Future<bool> deleteForGood(String table, String id) async {
+    return guard(() async {
+      Rec? row;
+      for (final r in await db.all(table)) {
+        if (r.id == id) row = r;
+      }
+      if (row == null) return;
+      if (table == 'users' && (row.s('role') == Role.it || row.id == me?.id)) {
+        throw StateError('The IT Support account cannot be deleted here.');
+      }
+      final label = _labelOf(table, row);
+      final keys = <String>[];
+      switch (table) {
+        case 'samples':
+          await _purgeSample(row, keys);
+        case 'tests':
+          await _purgeTest(row, keys);
+        case 'docs':
+          await _purgeDoc(row, keys);
+        case 'users':
+          await _purgeUser(row, keys);
+        default:
+          await db.wipe(table, id);
+      }
+      await sync.log('warning', 'Deleted for good by ${identity?.email}: $label');
+      await syncNow(quiet: true);
+      await _deleteBlobs(keys);
+      say('Deleted for good: $label.');
+    });
+  }
+
+  String _labelOf(String table, Rec r) => switch (table) {
+    'samples' => 'sample ${r.s('compound')}',
+    'tests' => 'test ${r.s('tech')} of ${sample(r.s('sample_id'))?.s('compound') ?? 'a sample'}',
+    'docs' => '${r.s('kind').toLowerCase()} ${r.s('title')}',
+    'users' => 'person ${r.s('name')} (${r.s('email')})',
+    'labs' => 'laboratory ${r.s('name')}',
+    'catalog' => 'test type ${r.s('name')}',
+    'statuses' => 'status of ${nameOf(r.id)}',
+    'status_requests' => 'status request about ${r.s('item')}',
+    _ => '$table ${r.id}',
+  };
+
+  /// Wipes all lab work: samples, results, theses and articles, statuses,
+  /// requests, notifications, logs and every stored file. Keeps the IT
+  /// account, lab settings, and (unless asked) people, tests and labs.
+  Future<bool> resetLab({required bool people, required bool lists, required bool backups}) async {
+    return guard(() async {
+      final keys = <String>[];
+      for (final s in await db.all('samples')) {
+        await _purgeSample(s, keys);
+      }
+      for (final t in await db.all('tests')) {
+        await _purgeTest(t, keys);
+      }
+      for (final d in await db.all('docs')) {
+        await _purgeDoc(d, keys);
+      }
+      for (final table in ['statuses', 'status_requests', 'notifications', 'logs']) {
+        for (final r in await db.all(table)) {
+          await db.wipe(table, r.id);
+        }
+      }
+      if (people) {
+        for (final u in (await db.all('users')).where((u) => u.s('role') != Role.it && u.id != me?.id)) {
+          await db.wipe('users', u.id);
+        }
+      }
+      if (lists) {
+        for (final table in ['catalog', 'labs']) {
+          for (final r in await db.all(table)) {
+            await db.wipe(table, r.id);
+          }
+        }
+      }
+      await syncNow(quiet: true);
+      var driveOk = true;
+      try {
+        await sync.withStore((store, api) async {
+          for (final k in kBlobKinds) {
+            await store.emptyFolder('files/$k');
+          }
+          if (backups) await store.emptyFolder('Backups');
+          // Today's backup now matches the empty lab.
+          await store.writeBackup(await sync.backupPayload());
+        });
+      } catch (e) {
+        driveOk = false;
+        await sync.log('error', 'Reset could not clear the lab Drive: $e');
+      }
+      try {
+        final dir = Directory(p.join((await getApplicationSupportDirectory()).path, 'files'));
+        if (await dir.exists()) await dir.delete(recursive: true);
+      } catch (_) {}
+      await sync.log('warning', 'Lab reset by ${identity?.email} (people: $people, tests and labs: $lists, backups: $backups)');
+      await syncNow(quiet: true);
+      say(
+        driveOk
+            ? 'The lab was reset. Every computer gets the empty lab at its next sync.'
+            : 'The lab data was reset, but the files in the lab Drive could not be removed. Check the internet and reset again.',
+      );
     });
   }
 
