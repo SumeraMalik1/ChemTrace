@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../core/config.dart';
 import '../core/app_state.dart';
 import '../core/db.dart';
 import '../core/models.dart';
@@ -176,7 +177,7 @@ class _TopBar extends StatelessWidget {
                   style: TextStyle(color: C.bg, fontSize: 18, fontWeight: FontWeight.w700),
                 ),
                 Text(
-                  app.labName,
+                  BuildConfig.tagline,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: C.headerMuted, fontSize: 12),
                 ),

@@ -11,7 +11,8 @@ class BuildConfig {
   static const labJoinCode = String.fromEnvironment('LAB_JOIN_CODE');
 
   static const appVersion = String.fromEnvironment('APP_VERSION', defaultValue: '1.0.0');
-  static const labName = 'Dr Farooq Warsi Physical Lab · GSCWU';
+  static const labName = 'ChemTrace';
+  static const tagline = 'From Sample to Scientific Publication';
   static const defaultFolderName = 'ChemTrace Lab Data';
 
   static bool get hasClient => clientId.isNotEmpty;

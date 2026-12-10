@@ -1,6 +1,6 @@
 # ChemTrace
 
-Samples, results, theses and articles for the Dr Farooq Warsi Physical Lab, GSCWU.
+From Sample to Scientific Publication. Samples, results, theses and articles for the research lab.
 One Flutter codebase: the Windows app comes first; the Android app follows from the same code.
 
 ## What it does

@@ -11,7 +11,7 @@
 AppId={{6B0C2E4A-3F57-4F0E-9E59-6E2B1C7D9A31}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
-AppPublisher=Dr Farooq Warsi Physical Lab, GSCWU
+AppPublisher=ChemTrace
 DefaultDirName={autopf}\ChemTrace
 DefaultGroupName=ChemTrace
 DisableProgramGroupPage=yes

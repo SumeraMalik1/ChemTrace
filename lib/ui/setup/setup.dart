@@ -16,7 +16,6 @@ class _Frame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final app = AppScope.of(context);
     final brand = Container(
       color: C.header,
       padding: const EdgeInsets.all(40),
@@ -40,7 +39,7 @@ class _Frame extends StatelessWidget {
                       'ChemTrace',
                       style: TextStyle(color: C.bg, fontSize: 22, fontWeight: FontWeight.w700),
                     ),
-                    Text(app.labName, style: const TextStyle(color: C.headerMuted, fontSize: 12)),
+                    Text(BuildConfig.tagline, style: const TextStyle(color: C.headerMuted, fontSize: 12)),
                   ],
                 ),
               ),
