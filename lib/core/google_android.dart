@@ -28,6 +28,16 @@ class AndroidGoogleSignIn {
     try {
       auth = await GoogleSignIn.instance.authorizationClient.authorizeScopes(_scopes);
     } on GoogleSignInException catch (e) {
+      // Google answers UNREGISTERED_ON_API_CONSOLE (or DEVELOPER_ERROR) when
+      // this app's package name and signing key are not registered as an
+      // Android OAuth client in the lab's Google Cloud project.
+      final text = '${e.description} ${e.details}';
+      if (text.contains('UNREGISTERED_ON_API_CONSOLE') || text.contains('DEVELOPER_ERROR') || text.contains('[10]')) {
+        throw StateError(
+          'Google does not recognise this copy of ChemTrace yet. IT Support needs to add the Android app in Google Cloud, '
+          'and this APK must be the signed build from GitHub (not a test build).',
+        );
+      }
       throw StateError(switch (e.code) {
         GoogleSignInExceptionCode.canceled => 'Sign-in was cancelled. Press Sign in with Google to try again.',
         GoogleSignInExceptionCode.clientConfigurationError || GoogleSignInExceptionCode.providerConfigurationError =>
