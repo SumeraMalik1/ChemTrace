@@ -205,13 +205,13 @@ class _BoardScreenState extends State<BoardScreen> {
           sub: 'What each scholar last said they are working on. Need news on one article, thesis or sample? Press Ask for a status update on their card.',
         ),
         gap(16),
-        if (app.scholars.isEmpty)
+        if (app.boardPeople.isEmpty)
           const Panel(child: Empty('No scholars yet. Invite them from Users and roles, or IT Support gives them a role after they sign in.')),
         AutoGrid(
           minWidth: 360,
           gap: 16,
           children: [
-            for (final u in app.scholars)
+            for (final u in app.boardPeople)
               () {
                 final st = app.statusOf(u.id);
                 final age = st == null ? 999 : daysSince(st.i('at'));

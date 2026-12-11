@@ -197,6 +197,10 @@ class AppState extends ChangeNotifier {
   String get role => me?.s('role') ?? Role.pending;
   bool get isStudent => role == Role.student;
   bool get isMentor => role == Role.mentor;
+
+  /// Students and mentors submit their own samples and write their own
+  /// articles.
+  bool get ownsWork => isStudent || isMentor;
   bool get isSupervisor => role == Role.supervisor;
   bool get isIt => role == Role.it;
 
@@ -232,6 +236,13 @@ class AppState extends ChangeNotifier {
 
   List<Rec> get scholars =>
       users.where((u) => u.s('role') == Role.student).toList()..sort((a, b) => a.s('name').toLowerCase().compareTo(b.s('name').toLowerCase()));
+
+  /// Everyone on the status board: students, and mentors who have their own
+  /// articles or samples.
+  List<Rec> get boardPeople => [
+    ...scholars,
+    ...users.where((u) => u.s('role') == Role.mentor && (docs.any((d) => d.s('owner_id') == u.id) || samples.any((s) => s.s('owner_id') == u.id))),
+  ];
 
   String get supervisorName {
     final s = users.where((u) => u.s('role') == Role.supervisor).toList();
@@ -718,8 +729,11 @@ class AppState extends ChangeNotifier {
 
   // ---------- notifications ----------
 
-  Future<void> notifyUser(String userId, String icon, String title, String body, String go, {String ref = ''}) =>
-      db.save('notifications', {'user_id': userId, 'icon': icon, 'title': title, 'body': body, 'go': go, 'ref': ref, 'at': AppDb.now(), 'read': 0});
+  Future<void> notifyUser(String userId, String icon, String title, String body, String go, {String ref = ''}) async {
+    // Nobody needs telling about what they did themselves.
+    if (userId == me?.id) return;
+    await db.save('notifications', {'user_id': userId, 'icon': icon, 'title': title, 'body': body, 'go': go, 'ref': ref, 'at': AppDb.now(), 'read': 0});
+  }
 
   Future<void> notifyRole(String role, String icon, String title, String body, String go, {String ref = ''}) async {
     for (final u in users.where((u) => u.s('role') == role && u.s('state') != 'disabled')) {
@@ -1042,7 +1056,7 @@ class AppState extends ChangeNotifier {
       await db.save('tests', {'id': t.id, 'stage': 1, 'lab': labFor[t.id] ?? labNames.first, 'sent_at': AppDb.now()});
     }
     await notifyUser(s.s('owner_id'), 'send', 'Your sample was sent to a laboratory', s.s('compound'), 'sample', ref: s.id);
-    say('Sent. ${nameOf(s.s('owner_id'))} has been notified.');
+    say(s.s('owner_id') == me?.id ? 'Sent.' : 'Sent. ${nameOf(s.s('owner_id'))} has been notified.');
     unawaited(syncNow(quiet: true));
   }
 
@@ -1197,7 +1211,7 @@ class AppState extends ChangeNotifier {
       for (final q in requests.where((q) => q.s('scholar_id') == d.s('owner_id') && q.s('item') == old)) {
         await db.save('status_requests', {'id': q.id, 'item': t});
       }
-      if (isStudent) {
+      if (!isAdmin) {
         await notifyRole(Role.supervisor, 'board', '${nameOf(d.s('owner_id'))} renamed "$old"', t, 'doc', ref: d.id);
       }
       say('Title changed.');

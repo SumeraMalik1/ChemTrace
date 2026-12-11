@@ -26,10 +26,11 @@ const kTips = {
   },
   Role.mentor: {
     'home': 'Numbers at the top are clickable. Start with Submitted samples.',
+    'submit': 'Your own samples go to Submitted samples like everyone else’s. You or another mentor sends them to a laboratory.',
     'inbox': 'Each test can go on its own. Press Send now on one test and leave the others for later, or send them all at once.',
     'labs': 'When a lab emails results, press Upload results and drop all the files in at once.',
     'samples': 'Open a sample to replace a wrong result file.',
-    'docs': 'Open any thesis or article to see its files, samples, chosen results and status.',
+    'docs': 'Open any thesis or article to see its files, samples, chosen results and status. You can also start your own research article here.',
     'plag': 'Run the check outside ChemTrace and attach the report here.',
     'board': 'Latest status from each scholar. Press Ask for a status update to ask about one piece of work.',
     'catalog': 'Tests and laboratories you add here appear straight away on the Submit form and in the laboratory list.',
@@ -61,6 +62,7 @@ List<(String, String, String)> navFor(AppState app) {
     return [
       ('home', 'Home', 'home'),
       ('inbox', 'Submitted samples', 'inbox'),
+      ('submit', 'Submit a sample', 'plus'),
       ('labs', 'At laboratories', 'lab'),
       ('samples', 'All samples', 'flask'),
       ('docs', 'Theses and articles', 'file'),

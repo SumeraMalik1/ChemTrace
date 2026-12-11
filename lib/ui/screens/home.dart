@@ -144,7 +144,8 @@ class HomeScreen extends StatelessWidget {
       quick = [
         ('send', 'Send samples to labs', 'inbox', true),
         ('upload', 'Upload lab results', 'labs', false),
-        ('message', 'Ask a scholar for an update', 'board', false),
+        ('plus', 'Submit my own sample', 'submit', false),
+        ('file', 'Start my own article', 'docs', false),
       ];
       feedTitle = 'Needs attention';
       feedSub = 'Waiting to be sent, or still at a laboratory';

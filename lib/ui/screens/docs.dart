@@ -55,7 +55,7 @@ class _DocsScreenState extends State<DocsScreen> {
         ScreenTitle(
           title,
           actions: [
-            if (app.isStudent && !_starting)
+            if (app.ownsWork && !_starting)
               FilledButton.icon(
                 onPressed: () => setState(() => _starting = true),
                 icon: const Icon(Icons.add, size: 18),
@@ -220,7 +220,7 @@ class _DocDetailState extends State<DocDetail> {
     final app = AppScope.of(context);
     final d = app.doc(app.current);
     if (d == null) return const Empty('This thesis or article is no longer here.');
-    final mine = app.isStudent && d.s('owner_id') == app.me?.id;
+    final mine = d.s('owner_id') == app.me?.id;
     final versions = versionsOf(d);
     final sampleIds = d.list('sample_ids_json').cast<String>();
     final excluded = d.list('excluded_json').cast<String>().toSet();
@@ -714,7 +714,7 @@ class _DocDetailState extends State<DocDetail> {
                 icon: const Icon(Icons.edit_outlined, size: 18),
                 label: const Text('Change title'),
               ),
-            if (!app.isStudent && !_asking)
+            if (!app.isStudent && !mine && !_asking)
               OutlinedButton.icon(
                 onPressed: () => setState(() => _asking = true),
                 icon: const Icon(Icons.chat_bubble_outline, size: 18),
