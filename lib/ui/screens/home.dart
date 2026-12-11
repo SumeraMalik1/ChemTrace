@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/app_state.dart';
 import '../../core/db.dart';
 import '../scope.dart';
+import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -188,7 +189,7 @@ class HomeScreen extends StatelessWidget {
       final st = app.statuses.toList()..sort((a, b) => b.i('at').compareTo(a.i('at')));
       feed = [
         for (final s in st.take(7))
-          feedRow(app.nameOf(s.id).split(' ').first, short(s.s('text'), 60), ago(s.i('at')), const Pill('Status', Tone.grey), onTap: () => app.go('board')),
+          feedRow(app.nameOf(s.id).split(' ').first, short(plain(s.s('text')), 60), ago(s.i('at')), const Pill('Status', Tone.grey), onTap: () => app.go('board')),
       ];
       sideTitle = 'Samples at each laboratory';
     }
@@ -345,11 +346,7 @@ class _RequestCardState extends State<_RequestCard> {
           gap(6),
           Text('“${q.s('question').isEmpty ? 'Please share where this work stands.' : q.s('question')}”', style: const TextStyle(color: C.muted)),
           gap(10),
-          TextField(
-            controller: _text,
-            maxLines: 2,
-            decoration: const InputDecoration(hintText: 'Where is this work now? e.g. Figures done, writing discussion'),
-          ),
+          FormatField(controller: _text, rich: true, maxLines: 2, hintText: 'Where is this work now? e.g. Figures done, writing discussion'),
           gap(10),
           Align(
             alignment: Alignment.centerRight,
@@ -409,7 +406,7 @@ class _MyStatusState extends State<_MyStatus> {
               children: [
                 ConstrainedBox(
                   constraints: const BoxConstraints(minWidth: 300, maxWidth: 800),
-                  child: Text(st == null ? 'You have not shared a status yet.' : '“${st.s('text')}”', style: const TextStyle(fontSize: 15, height: 1.5)),
+                  child: FText(st == null ? 'You have not shared a status yet.' : '“${st.s('text')}”', style: const TextStyle(fontSize: 15, height: 1.5)),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => setState(() {
@@ -428,12 +425,7 @@ class _MyStatusState extends State<_MyStatus> {
                 children: [
                   Field(
                     'What are you working on now?',
-                    child: TextField(
-                      controller: _text,
-                      maxLines: 2,
-                      autofocus: true,
-                      decoration: const InputDecoration(hintText: 'e.g. Writing results chapter, waiting for XPS from Korea'),
-                    ),
+                    child: FormatField(controller: _text, rich: true, maxLines: 2, autofocus: true, hintText: 'e.g. Writing results chapter, waiting for XPS from Korea'),
                   ),
                   gap(10),
                   Row(

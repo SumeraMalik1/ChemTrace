@@ -22,6 +22,7 @@ import 'google.dart';
 import 'google_android.dart';
 import 'models.dart';
 import 'secrets.dart';
+import 'text.dart';
 
 enum Phase { loading, signIn, needLab, waiting, declined, ready }
 
@@ -732,7 +733,7 @@ class AppState extends ChangeNotifier {
   Future<void> notifyUser(String userId, String icon, String title, String body, String go, {String ref = ''}) async {
     // Nobody needs telling about what they did themselves.
     if (userId == me?.id) return;
-    await db.save('notifications', {'user_id': userId, 'icon': icon, 'title': title, 'body': body, 'go': go, 'ref': ref, 'at': AppDb.now(), 'read': 0});
+    await db.save('notifications', {'user_id': userId, 'icon': icon, 'title': plain(title), 'body': plain(body), 'go': go, 'ref': ref, 'at': AppDb.now(), 'read': 0});
   }
 
   Future<void> notifyRole(String role, String icon, String title, String body, String go, {String ref = ''}) async {

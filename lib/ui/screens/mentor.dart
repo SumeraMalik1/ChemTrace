@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/app_state.dart';
 import '../../core/db.dart';
 import '../scope.dart';
+import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'home.dart' show short, samplesIn;
@@ -75,7 +76,7 @@ class _InboxScreenState extends State<InboxScreen> {
                     ),
                   ],
                 ),
-                if (s.s('notes').isNotEmpty) ...[gap(8), Text('Notes: ${s.s('notes')}', style: small)],
+                if (s.s('notes').isNotEmpty) ...[gap(8), FText('Notes: ${s.s('notes')}', style: small)],
                 () {
                   final gone = app.testsOf(s.id).where((t) => t.i('stage') > 0).toList();
                   if (gone.isEmpty) return const SizedBox.shrink();

@@ -4,6 +4,7 @@ import '../../core/app_state.dart';
 import '../../core/db.dart';
 import '../../core/models.dart';
 import '../scope.dart';
+import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'docs.dart';
@@ -73,7 +74,7 @@ class _ReviewsScreenState extends State<ReviewsScreen> {
                       children: [
                         Field(
                           'Comments for ${app.nameOf(d.s('owner_id')).split(' ').first}',
-                          child: TextField(controller: _comments.putIfAbsent(d.id, TextEditingController.new), maxLines: 4),
+                          child: FormatField(controller: _comments.putIfAbsent(d.id, TextEditingController.new), rich: true, maxLines: 4),
                         ),
                         gap(10),
                         Wrap(
@@ -238,7 +239,7 @@ class _BoardScreenState extends State<BoardScreen> {
                         ],
                       ),
                       gap(10),
-                      Text(st == null ? 'Has not shared a status yet.' : '“${st.s('text')}”', style: const TextStyle(fontSize: 14, height: 1.5)),
+                      FText(st == null ? 'Has not shared a status yet.' : '“${st.s('text')}”', style: const TextStyle(fontSize: 14, height: 1.5)),
                       gap(6),
                       Text(
                         '${app.samples.where((s) => s.s('owner_id') == u.id).length} sample batches · ${app.docs.where((d) => d.s('owner_id') == u.id).length} documents',
@@ -253,7 +254,7 @@ class _BoardScreenState extends State<BoardScreen> {
                               Pill(q.b('answered') ? 'Answered' : 'Waiting', q.b('answered') ? Tone.green : Tone.orange, small: true),
                               const SizedBox(width: 8),
                               Expanded(
-                                child: Text(
+                                child: FText(
                                   '${q.s('item')}: ${q.b('answered') ? '“${q.s('reply')}”' : 'asked ${day(q.i('at'))}'}',
                                   style: tiny,
                                   maxLines: 2,

@@ -4,6 +4,7 @@ import '../../core/app_state.dart';
 import '../../core/db.dart';
 import '../../core/models.dart';
 import '../scope.dart';
+import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -74,7 +75,7 @@ class _DocsScreenState extends State<DocsScreen> {
                 children: [
                   const Text('Start a new thesis or article', style: h2),
                   gap(14),
-                  Field('Working title', child: TextField(controller: _title, autofocus: true)),
+                  Field('Working title', child: FormatField(controller: _title, autofocus: true)),
                   gap(14),
                   Wrap(
                     spacing: 16,
@@ -470,11 +471,7 @@ class _DocDetailState extends State<DocDetail> {
                     style: TextStyle(color: Tone.orange.fg, fontWeight: FontWeight.w600),
                   ),
                   gap(8),
-                  TextField(
-                    controller: _reply,
-                    maxLines: 2,
-                    decoration: const InputDecoration(hintText: 'Your update'),
-                  ),
+                  FormatField(controller: _reply, rich: true, maxLines: 2, hintText: 'Your update'),
                   gap(8),
                   Align(
                     alignment: Alignment.centerRight,
@@ -591,7 +588,7 @@ class _DocDetailState extends State<DocDetail> {
                             Flexible(child: Text(day((h['at'] as num?)?.toInt() ?? 0), style: tiny)),
                           ],
                         ),
-                        if ('${h['note'] ?? ''}'.isNotEmpty) Text('${h['note']}', style: small),
+                        if ('${h['note'] ?? ''}'.isNotEmpty) FText('${h['note']}', style: small),
                       ],
                     ),
                   ),
@@ -610,7 +607,7 @@ class _DocDetailState extends State<DocDetail> {
                     Pill(q.b('answered') ? 'Answered' : 'Waiting', q.b('answered') ? Tone.green : Tone.orange, small: true),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(
+                      child: FText(
                         q.b('answered')
                             ? '“${q.s('reply')}” · replied ${day(q.i('replied_at'))}'
                             : '${app.nameOf(q.s('from_id'))} asked ${day(q.i('at'))}${q.s('question').isEmpty ? '' : ': “${q.s('question')}”'}',
@@ -649,7 +646,7 @@ class _DocDetailState extends State<DocDetail> {
             ][rev],
             style: small,
           ),
-          if (rev == 3 && d.s('review_note').isNotEmpty) ...[gap(6), Text('“${d.s('review_note')}”', style: const TextStyle(fontSize: 13))],
+          if (rev == 3 && d.s('review_note').isNotEmpty) ...[gap(6), FText('“${d.s('review_note')}”', style: const TextStyle(fontSize: 13))],
           if (rev == 3 && d.fileRef('review_file_json') != null)
             FileRow(name: '${d.fileRef('review_file_json')!['n']}', onOpen: () => app.openFile(d.fileRef('review_file_json')!)),
           if (mine && (rev == 0 || rev == 3)) ...[
@@ -800,13 +797,7 @@ Future<String?> _askTitle(BuildContext context, String current) {
       title: const Text('Change title'),
       content: SizedBox(
         width: 520,
-        child: TextField(
-          controller: ctl,
-          autofocus: true,
-          maxLines: 3,
-          minLines: 1,
-          decoration: const InputDecoration(hintText: 'Title of the thesis or article'),
-        ),
+        child: FormatField(controller: ctl, autofocus: true, maxLines: 3, minLines: 1, hintText: 'Title of the thesis or article'),
       ),
       actions: [
         TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
