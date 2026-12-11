@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/app_state.dart';
 import '../../core/config.dart';
 import '../edition.dart';
+import 'sign_in_guide.dart';
 import '../scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
@@ -171,6 +172,18 @@ class _SignInScreenState extends State<SignInScreen> {
   bool _busy = false;
   final _code = TextEditingController();
 
+  Future<void> _signIn(AppState app, {bool guide = true}) async {
+    // The first time, show what Google's screens look like before they appear.
+    if (guide && !app.guideSeen && !Platform.isAndroid) {
+      final go = await SignInGuide.show(context);
+      await app.markGuideSeen();
+      if (!go || !mounted) return;
+    }
+    setState(() => _busy = true);
+    await app.signIn();
+    if (mounted) setState(() => _busy = false);
+  }
+
   Future<void> _send(AppState app) async {
     if (_code.text.trim().isEmpty) return;
     setState(() => _busy = true);
@@ -221,13 +234,7 @@ class _SignInScreenState extends State<SignInScreen> {
                   foregroundColor: C.ink,
                   side: const BorderSide(color: C.field),
                 ),
-                onPressed: _busy
-                    ? null
-                    : () async {
-                        setState(() => _busy = true);
-                        await app.signIn();
-                        if (mounted) setState(() => _busy = false);
-                      },
+                onPressed: _busy ? null : () => _signIn(app),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -251,13 +258,50 @@ class _SignInScreenState extends State<SignInScreen> {
               textAlign: TextAlign.center,
             ),
             gap(14),
-            Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(color: C.warnBg, border: Border.all(color: C.warnLine), borderRadius: BorderRadius.circular(10)),
-              child: const Text(
-                'Google may say it hasn’t verified ChemTrace. That is expected for a lab app: press Advanced, then Go to ChemTrace, '
-                'and allow Google Drive. ChemTrace only opens the lab folders shared with you.',
-                style: small,
+            if (app.driveNotTicked && !_busy)
+              Container(
+                key: const ValueKey('drive-not-ticked'),
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(color: C.warnBg, border: Border.all(color: C.warnLine), borderRadius: BorderRadius.circular(10)),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text('Almost: Google Drive wasn’t ticked', style: TextStyle(fontWeight: FontWeight.w700)),
+                    gap(4),
+                    const Text(
+                      'No harm done. Press Try again and, on Google’s last screen, tick the Google Drive box before Continue. '
+                      'ChemTrace only opens the lab folders shared with you.',
+                      style: small,
+                    ),
+                    gap(10),
+                    const GuidePicture(step: 2),
+                    gap(10),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: FilledButton(onPressed: () => _signIn(app, guide: false), child: const Text('Try again')),
+                    ),
+                  ],
+                ),
+              )
+            else
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(color: C.warnBg, border: Border.all(color: C.warnLine), borderRadius: BorderRadius.circular(10)),
+                child: const Text(
+                  'Google may say it hasn’t verified ChemTrace. That is expected for a lab app: press Advanced, then Go to ChemTrace, '
+                  'and tick Google Drive. ChemTrace only opens the lab folders shared with you.',
+                  style: small,
+                ),
+              ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const ValueKey('show-guide'),
+                onPressed: () async {
+                  if (await SignInGuide.show(context) && mounted) await _signIn(app, guide: false);
+                },
+                icon: const Icon(Icons.photo_library_outlined, size: 18),
+                label: const Text('Show me the sign-in steps with pictures'),
               ),
             ),
             gap(20),

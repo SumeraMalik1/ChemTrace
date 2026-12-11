@@ -555,13 +555,14 @@ class SyncService {
       final space = DriveStore(api, folder);
       await space.writeJson('snapshot.json', {'format': 1, 'written_at': DateTime.now().toUtc().toIso8601String(), 'tables': rows});
       if (only != null && target != kPublic) {
+        // Their files move into the new folder (one copy, not two).
         for (final key in blobKeysIn(rows)) {
           try {
             if (await space.blobId(key) != null) continue;
-            final id = await store.blobId(key);
-            if (id != null) await space.copyBlobIn(id, key);
+            final from = await store.blobId(key) ?? (await store.findBlobCopies(key)).where((f) => f.ownedByMe == true).firstOrNull?.id;
+            if (from != null) await space.moveBlobIn(from, key);
           } catch (e) {
-            await log('error', 'Could not copy $key to a student folder: $e');
+            await log('error', 'Could not move $key to a student folder: $e');
           }
         }
       }
@@ -738,11 +739,19 @@ class SyncService {
           final kind = path.substring('files/'.length);
           for (final f in await space.children(id)) {
             if (f.mimeType == kFolderMime) continue;
-            if (f.ownedByMe != true && !await space.acceptOwnership(f.id!, me)) continue;
-            if (f.ownedByMe == true) continue; // handled before
+            if (f.ownedByMe != true) {
+              if (!await space.acceptOwnership(f.id!, me)) continue;
+              n++;
+            }
+            // The lab owns the student's copy now, so a second copy in the
+            // lab folder (made by older versions) only takes up space.
             final key = '$kind/${f.name}';
-            if (await store.blobId(key) == null) await store.copyBlobIn(f.id!, key);
-            n++;
+            final extra = await store.blobId(key);
+            if (extra != null) {
+              try {
+                await api.files.delete(extra);
+              } catch (_) {}
+            }
           }
         }
       } catch (e) {
@@ -755,8 +764,10 @@ class SyncService {
 
   // ---------- stored files ----------
 
-  /// Uploads a file. On a staff computer, a file that belongs to a student
-  /// ([owner]) is also put in that student's folder so they can open it.
+  /// Uploads a file, once. A file that belongs to a student ([owner]) goes
+  /// only into that student's folder, where they can open it; it is still
+  /// the lab's (the lab account owns it). Everything else goes into the lab
+  /// folder.
   Future<String> putBlob(String kind, String name, List<int> bytes, {String? owner}) async {
     if (lab == null) {
       final sp = space ?? (throw StateError('This computer is not connected to the lab yet.'));
@@ -773,10 +784,9 @@ class SyncService {
       });
     }
     return withStore((store, api) async {
-      final key = await store.putBlob(kind, name, bytes);
       final folder = owner == null ? null : spaces[owner]?['folder'];
-      if (folder != null) await DriveStore(api, folder).putBlob(kind, name, bytes, key: key);
-      return key;
+      if (folder != null) return DriveStore(api, folder).putBlob(kind, name, bytes);
+      return store.putBlob(kind, name, bytes);
     });
   }
 
@@ -788,14 +798,10 @@ class SyncService {
     return withStore((store, api) async {
       final id = await store.blobId(key);
       if (id != null) return store.download(id);
-      // A student uploaded it to their own folder: keep a lab copy too.
+      // A student's file: it lives in their folder only.
       final copies = await store.findBlobCopies(key);
       if (copies.isEmpty) throw StateError('The file is not in the lab Drive yet. Try again after the next sync.');
-      final bytes = await store.download(copies.first.id!);
-      try {
-        await store.copyBlobIn(copies.first.id!, key);
-      } catch (_) {}
-      return bytes;
+      return store.download(copies.first.id!);
     });
   }
 

@@ -331,6 +331,13 @@ class DriveStore {
     );
   }
 
+  /// Moves a stored file into this folder tree, out of wherever it was.
+  Future<void> moveBlobIn(String fileId, String key) async {
+    final parent = await folder('files/${key.substring(0, key.indexOf('/'))}');
+    final f = await api.files.get(fileId, $fields: 'parents') as drive.File;
+    await api.files.update(drive.File(), fileId, addParents: parent, removeParents: (f.parents ?? const []).join(','));
+  }
+
   Future<Uint8List> getBlob(String key) async {
     final slash = key.indexOf('/');
     final parent = await folder('files/${key.substring(0, slash)}');

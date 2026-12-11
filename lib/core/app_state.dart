@@ -60,6 +60,12 @@ class AppState extends ChangeNotifier {
   /// The three intro screens on a phone's first launch.
   bool introSeen = true;
 
+  /// The picture guide to Google's sign-in was shown on this computer.
+  bool guideSeen = false;
+
+  /// The last sign-in came back without Google Drive ticked.
+  bool driveNotTicked = false;
+
   // Sync state.
   bool syncing = false;
   String? syncError;
@@ -81,6 +87,7 @@ class AppState extends ChangeNotifier {
     final idRaw = await db.local('identity');
     if (idRaw != null) identity = GoogleIdentity.fromJson(jsonDecode(idRaw) as Map<String, dynamic>);
     introSeen = !Platform.isAndroid || await db.local('intro_seen') == '1';
+    guideSeen = await db.local('guide_seen') == '1';
     final jr = await db.local('join_requested');
     if (jr != null) joinRequestedAt = DateTime.tryParse(jr);
     final ls = await db.local('last_sync');
@@ -260,6 +267,11 @@ class AppState extends ChangeNotifier {
 
   ClientId? get clientId => GoogleAuth.clientId(lab: sync.lab);
 
+  Future<void> markGuideSeen() async {
+    guideSeen = true;
+    await db.setLocal('guide_seen', '1');
+  }
+
   Future<void> signIn() async {
     if (Platform.isAndroid) {
       await guard(() async {
@@ -290,6 +302,8 @@ class AppState extends ChangeNotifier {
       say('This copy of ChemTrace was built without the lab Google settings. Use the join code from IT Support first.');
       return;
     }
+    driveNotTicked = false;
+    notifyListeners();
     await guard(() async {
       final (who, creds) = await GoogleAuth.signIn(id);
       _needDrive(creds.scopes);
@@ -314,6 +328,7 @@ class AppState extends ChangeNotifier {
   /// Google lets people untick Drive on the consent screen.
   void _needDrive(List<String> scopes) {
     if (!scopes.contains(drive.DriveApi.driveScope)) {
+      driveNotTicked = true;
       throw StateError('ChemTrace needs your Google Drive to reach your lab folder. Sign in again and tick Google Drive on Google’s screen.');
     }
   }
