@@ -137,7 +137,11 @@ class AppState extends ChangeNotifier {
     labSettings = {for (final r in await db.all('lab_settings')) r.id: r.s('value')};
     me = identity == null ? null : userByEmail(identity!.email);
     final myId = me?.id;
-    notifications = (await db.all('notifications')).where((n) => n.s('user_id') == myId).toList()..sort((a, b) => b.i('at').compareTo(a.i('at')));
+    // Each person sees what was sent to them in the role they have now. A
+    // person whose role changed doesn't keep the old role's alerts.
+    final myRole = me?.s('role') ?? '';
+    notifications = (await db.all('notifications')).where((n) => n.s('user_id') == myId && (n.s('role').isEmpty || n.s('role') == myRole)).toList()
+      ..sort((a, b) => b.i('at').compareTo(a.i('at')));
     if (phase == Phase.waiting || phase == Phase.ready) await _decide(notify: false);
     notifyListeners();
   }
@@ -447,13 +451,33 @@ class AppState extends ChangeNotifier {
     final lab = sync.lab, id = clientId;
     if (lab == null || id == null) return false;
     return guard(() async {
+      // 1. Switch the current key off at Google. Every copy of it stops
+      // working, including one kept by someone who was removed.
+      bool off;
+      try {
+        off = await GoogleAuth.revokeNow(lab.credentials);
+      } catch (_) {
+        off = false;
+      }
+      if (!off) throw StateError('Google could not be reached to switch the old key off. Check the internet and try again.');
+      // 2. A fresh key from a new sign-in. Only staff who are still in the
+      // lab get it, through the shared staff folder.
       final (who, creds) = await GoogleAuth.connectStorage(id);
       if (who.email.toLowerCase() != lab.accountEmail.toLowerCase()) {
-        throw StateError('That was ${who.email}. Sign in with the lab storage account, ${lab.accountEmail}.');
+        throw StateError('That was ${who.email}. Sign in with the lab storage account, ${lab.accountEmail}, to finish renewing the key.');
       }
-      await _adoptLabKey(credentialsJson(creds), personalToo: false);
+      final fresh = credentialsJson(creds);
+      await sync.setLab(lab.copyWith(credentials: fresh));
+      await db.setLocal('old_key_revoked', '1');
+      // Switching the key off also signs out this computer if IT uses the
+      // storage account here: carry on with the new sign-in.
+      if (identity?.email.toLowerCase() == lab.accountEmail.toLowerCase()) {
+        await sync.setPersonal({'kind': 'oauth', 'credentials': fresh});
+      }
+      await sync.sharingChanged();
+      await sync.log('warning', 'Lab key renewed by ${identity?.email}. The old key was switched off on every computer.');
       await syncNow(quiet: true);
-      say('Lab key renewed. Students now get their own private folders.');
+      say('Lab key renewed. The old key no longer works anywhere. Staff computers pick up the new one by themselves.');
     });
   }
 
@@ -733,7 +757,8 @@ class AppState extends ChangeNotifier {
   Future<void> notifyUser(String userId, String icon, String title, String body, String go, {String ref = ''}) async {
     // Nobody needs telling about what they did themselves.
     if (userId == me?.id) return;
-    await db.save('notifications', {'user_id': userId, 'icon': icon, 'title': plain(title), 'body': plain(body), 'go': go, 'ref': ref, 'at': AppDb.now(), 'read': 0});
+    final role = users.where((u) => u.id == userId).firstOrNull?.s('role') ?? '';
+    await db.save('notifications', {'user_id': userId, 'role': role, 'icon': icon, 'title': plain(title), 'body': plain(body), 'go': go, 'ref': ref, 'at': AppDb.now(), 'read': 0});
   }
 
   Future<void> notifyRole(String role, String icon, String title, String body, String go, {String ref = ''}) async {
@@ -756,6 +781,27 @@ class AppState extends ChangeNotifier {
       await db.save('notifications', {'id': n.id, 'read': 1});
     }
     say('All marked as read.');
+  }
+
+  /// Removes every notification this person can see, on all their computers.
+  Future<void> clearNotifications() async {
+    for (final n in notifications) {
+      await db.wipe('notifications', n.id);
+    }
+    await reload();
+    say('Notifications cleared.');
+  }
+
+  /// IT console: every notification in the lab, newest first.
+  Future<List<Rec>> allNotifications() async => (await db.all('notifications'))..sort((a, b) => b.i('at').compareTo(a.i('at')));
+
+  /// IT console: removes the given notifications for everyone.
+  Future<void> wipeNotifications(Iterable<Rec> list) async {
+    for (final n in list) {
+      await db.wipe('notifications', n.id);
+    }
+    await reload();
+    say('Notifications removed.');
   }
 
   // ---------- files ----------
@@ -1669,17 +1715,29 @@ class AppState extends ChangeNotifier {
     // The record keeps no email once deleted, so remember it on this
     // computer until their Drive access is taken away.
     await sync.revokeLater(u.s('email'));
+    final keysOfRefs = <String>{};
     for (final s in (await db.all('samples')).where((s) => s.s('owner_id') == u.id)) {
+      keysOfRefs.add(s.id);
       await _purgeSample(s, keys);
     }
     for (final d in (await db.all('docs')).where((d) => d.s('owner_id') == u.id)) {
+      keysOfRefs.add(d.id);
       await _purgeDoc(d, keys);
     }
     await db.wipe('statuses', u.id);
     for (final q in (await db.all('status_requests')).where((q) => q.s('scholar_id') == u.id || q.s('from_id') == u.id)) {
       await db.wipe('status_requests', q.id);
     }
-    for (final n in (await db.all('notifications')).where((n) => n.s('user_id') == u.id)) {
+    // Their notifications, and everyone else's notifications about them
+    // ("waiting for a role", "new sample from …").
+    final email = u.s('email').toLowerCase();
+    final name = u.s('name').trim();
+    final gone = {...keysOfRefs, u.id};
+    bool about(Rec n) {
+      final t = '${n.s('title')} ${n.s('body')}';
+      return gone.contains(n.s('ref')) || (email.isNotEmpty && t.toLowerCase().contains(email)) || (name.length >= 3 && t.contains(name));
+    }
+    for (final n in (await db.all('notifications')).where((n) => n.s('user_id') == u.id || about(n))) {
       await db.wipe('notifications', n.id);
     }
     await db.wipe('users', u.id);
@@ -1715,7 +1773,8 @@ class AppState extends ChangeNotifier {
       await sync.log('warning', 'Deleted for good by ${identity?.email}: $label');
       await syncNow(quiet: true);
       await _deleteBlobs(keys);
-      say('Deleted for good: $label.');
+      final staff = table == 'users' && (row.s('role') == Role.supervisor || row.s('role') == Role.mentor);
+      say(staff ? 'Deleted for good: $label. They were staff: renew the lab key (IT console › Lab code and key) to cut off their computer.' : 'Deleted for good: $label.');
     });
   }
 

@@ -332,6 +332,14 @@ class SyncService {
       }
       final users = await db.all('users');
       if (users.any((u) => u.s('email').toLowerCase() == email)) continue;
+      // Someone IT deleted: a request they sent before that stays ignored.
+      // A new request, sent after, still counts.
+      final gone = await db.byId('users', userIdFor(email));
+      final sent = f.modifiedTime?.millisecondsSinceEpoch ?? 0;
+      if (gone != null && gone['deleted'] == 1 && ((gone['updated_at'] as int?) ?? 0) >= sent) {
+        await log('info', 'Ignored an old join request from someone who was deleted');
+        continue;
+      }
       final name = ((req['name'] as String?) ?? '').trim();
       await db.save('users', {
         'id': userIdFor(email),
@@ -346,6 +354,7 @@ class SyncService {
       for (final u in users.where((u) => u.s('role') == Role.it || u.s('email').toLowerCase() == itEmail)) {
         await db.save('notifications', {
           'user_id': u.id,
+          'role': u.s('role'),
           'icon': 'users',
           'title': 'New sign-in waiting for a role',
           'body': '${name.isEmpty ? email : name} · $email used the lab code. Open the IT console to give a role.',

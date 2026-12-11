@@ -94,6 +94,15 @@ class GoogleAuth {
     return c;
   }
 
+  /// Like [revoke], but says whether Google confirmed it.
+  static Future<bool> revokeNow(Map<String, dynamic> credentials) async {
+    final token = (credentials['refreshToken'] as String?) ?? (credentials['accessToken']?['data'] as String?) ?? '';
+    if (token.isEmpty) return true;
+    final r = await http.post(Uri.parse('https://oauth2.googleapis.com/revoke'), body: {'token': token});
+    // 400 "invalid_token": it was already switched off.
+    return r.statusCode == 200 || r.statusCode == 400;
+  }
+
   /// Tells Google to forget a sign-in, so the saved key stops working.
   static Future<void> revoke(Map<String, dynamic> credentials) async {
     final token = (credentials['refreshToken'] as String?) ?? '';

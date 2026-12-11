@@ -42,7 +42,7 @@ const Map<String, List<String>> kSchema = {
   ],
   'statuses': ['text', 'at'],
   'status_requests': ['scholar_id', 'from_id', 'from_role', 'item', 'question', 'at', 'answered', 'reply', 'replied_at'],
-  'notifications': ['user_id', 'icon', 'title', 'body', 'go', 'ref', 'at', 'read'],
+  'notifications': ['user_id', 'icon', 'title', 'body', 'go', 'ref', 'at', 'read', 'role'],
   'lab_settings': ['value'],
   'devices': ['name', 'platform', 'user_email', 'last_sync', 'app_version'],
   'logs': ['at', 'level', 'device', 'message'],
@@ -113,10 +113,11 @@ class AppDb {
     Future<Database> openKeyed() => factory.openDatabase(
       file!,
       options: OpenDatabaseOptions(
-        version: 1,
+        version: 2,
         singleInstance: false,
         onConfigure: (d) async => d.rawQuery("PRAGMA key = '$secret'"),
         onCreate: _create,
+        onUpgrade: _addMissingColumns,
       ),
     );
     Database? db;
@@ -156,6 +157,16 @@ class AppDb {
     // Device-only data: never synced.
     await db.execute('CREATE TABLE local(key TEXT PRIMARY KEY, value TEXT)');
     await db.execute('CREATE TABLE seen_changes(file_id TEXT PRIMARY KEY, at INTEGER)');
+  }
+
+  /// Newer versions add columns: 2 added notifications.role.
+  static Future<void> _addMissingColumns(Database db, int from, int to) async {
+    for (final e in kSchema.entries) {
+      final have = (await db.rawQuery('PRAGMA table_info(${e.key})')).map((r) => r['name']).toSet();
+      for (final c in e.value.where((c) => !have.contains(c))) {
+        await db.execute('ALTER TABLE ${e.key} ADD COLUMN $c ${_intCols.contains(c) ? 'INTEGER' : 'TEXT'}');
+      }
+    }
   }
 
   static String newId() => uuid.v4();

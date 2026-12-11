@@ -60,6 +60,7 @@ class _ItConsoleState extends State<ItConsole> {
       ('code', 'IT code', Icons.pin_outlined, 0),
       ('move', 'Move storage', Icons.drive_file_move_outline, 0),
       ('backups', 'Backups', Icons.backup_outlined, 0),
+      ('notifs', 'All notifications', Icons.notifications_none, 0),
       ('logs', 'Sync and error logs', Icons.receipt_long_outlined, app.logs.where((l) => l.s('level') == 'error' && daysSince(l.i('at')) < 1).length),
       ('replaced', 'Replaced result files', Icons.history, 0),
       ('fix', 'Fix a record', Icons.build_outlined, 0),
@@ -72,6 +73,7 @@ class _ItConsoleState extends State<ItConsole> {
       'move' => const _Move(),
       'backups' => const _Backups(),
       'logs' => const _Logs(),
+      'notifs' => const _AllNotifications(),
       'replaced' => const _Replaced(),
       'delete' => const _Delete(),
       _ => const _Fix(),
@@ -387,14 +389,34 @@ class _Join extends StatelessWidget {
                     Text(
                       app.sync.labKeyNeedsUpgrade
                           ? 'Sign in once with ${app.sync.lab?.accountEmail ?? 'the lab storage account'}. Until then staff computers can’t open what students upload. The old key is switched off.'
-                          : 'Lab storage account: ${app.sync.lab?.accountEmail ?? ''}. Renewing switches off copies of the old key on other computers.',
+                          : 'Lab storage account: ${app.sync.lab?.accountEmail ?? ''}. After removing a staff member, renew the key so their computer is cut off.',
                       style: tiny,
                     ),
                   ],
                 ),
               ),
               const SizedBox(width: 12),
-              OutlinedButton(onPressed: app.renewLabKey, child: const Text('Renew lab key')),
+              OutlinedButton(
+                onPressed: () async {
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (c) => AlertDialog(
+                      title: const Text('Renew the lab key?'),
+                      content: Text(
+                        'Use this after removing a supervisor, mentor or IT person. The current key is switched off at once on every computer, '
+                        'including theirs. Then your browser opens: sign in with ${app.sync.lab?.accountEmail ?? 'the lab storage account'} to make the new key. '
+                        'Staff who are still in the lab get it by themselves at their next sync. Have that account’s password ready.',
+                      ),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+                        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Renew now')),
+                      ],
+                    ),
+                  );
+                  if (ok == true) await app.renewLabKey();
+                },
+                child: const Text('Renew lab key'),
+              ),
             ],
           ),
         ),
@@ -784,6 +806,108 @@ class _BackupsState extends State<_Backups> {
 }
 
 // ---------- Logs ----------
+
+/// Every notification in the lab, whoever it was for.
+class _AllNotifications extends StatefulWidget {
+  const _AllNotifications();
+  @override
+  State<_AllNotifications> createState() => _AllNotificationsState();
+}
+
+class _AllNotificationsState extends State<_AllNotifications> {
+  String _role = '';
+  String _who = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    return FutureBuilder<List<Rec>>(
+      // Rebuilt whenever the app's data changes.
+      key: ValueKey(app.notifications.length + app.users.length + app.logs.length),
+      future: app.allNotifications(),
+      builder: (context, snap) {
+        final all = snap.data ?? const <Rec>[];
+        final roleOf = {for (final u in app.users) u.id: u.s('role')};
+        String roleFor(Rec n) => n.s('role').isNotEmpty ? n.s('role') : (roleOf[n.s('user_id')] ?? '');
+        final list = all.where((n) => (_role.isEmpty || roleFor(n) == _role) && (_who.isEmpty || n.s('user_id') == _who)).toList();
+        final people = {for (final n in all) n.s('user_id')}.toList()..sort((a, b) => app.nameOf(a).compareTo(app.nameOf(b)));
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('All notifications', style: h1),
+            gap(4),
+            const Text('Every notification sent in the lab, to anyone. People only see their own, for the role they have now.', style: small),
+            gap(16),
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SizedBox(
+                  width: 200,
+                  child: Select<String>(
+                    value: _role,
+                    items: [('', 'All roles'), for (final r in [Role.student, Role.mentor, Role.supervisor, Role.it, Role.pending]) (r, Role.label(r))],
+                    onChanged: (v) => setState(() => _role = v ?? ''),
+                  ),
+                ),
+                SizedBox(
+                  width: 260,
+                  child: Select<String>(
+                    value: people.contains(_who) ? _who : '',
+                    items: [('', 'Everyone'), for (final id in people) (id, app.nameOf(id))],
+                    onChanged: (v) => setState(() => _who = v ?? ''),
+                  ),
+                ),
+                Text('${list.length} shown', style: tiny),
+                if (list.isNotEmpty)
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      final ok = await showDialog<bool>(
+                        context: context,
+                        builder: (c) => AlertDialog(
+                          title: Text('Remove ${list.length} notifications?'),
+                          content: const Text('They go for everyone, on every computer, at the next sync.'),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+                            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Remove')),
+                          ],
+                        ),
+                      );
+                      if (ok == true) {
+                        await app.wipeNotifications(list);
+                        if (mounted) setState(() {});
+                      }
+                    },
+                    icon: const Icon(Icons.clear_all, size: 18),
+                    label: const Text('Remove the ones shown'),
+                  ),
+              ],
+            ),
+            gap(16),
+            if (list.isEmpty)
+              const Panel(child: Empty('No notifications.'))
+            else
+              DataBox(
+                headers: const ['When', 'To', 'Role', 'Notification', 'Read'],
+                flex: const [2, 3, 2, 6, 1],
+                rows: [
+                  for (final n in list.take(500))
+                    [
+                      Text('${day(n.i('at'))} ${hm(DateTime.fromMillisecondsSinceEpoch(n.i('at')))}', style: const TextStyle(fontSize: 13)),
+                      Text(app.nameOf(n.s('user_id')), style: const TextStyle(fontSize: 13)),
+                      Text(Role.label(roleFor(n)), style: const TextStyle(fontSize: 13)),
+                      Text('${n.s('title')}${n.s('body').isEmpty ? '' : ' · ${n.s('body')}'}', style: const TextStyle(fontSize: 13)),
+                      Text(n.b('read') ? 'Yes' : 'No', style: const TextStyle(fontSize: 13)),
+                    ],
+                ],
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
 
 class _Logs extends StatelessWidget {
   const _Logs();

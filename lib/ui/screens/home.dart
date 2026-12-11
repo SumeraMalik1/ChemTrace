@@ -463,7 +463,29 @@ class NotificationsScreen extends StatelessWidget {
       children: [
         ScreenTitle(
           'Notifications',
-          actions: [if (app.unread > 0) OutlinedButton(onPressed: app.markAllRead, child: const Text('Mark all as read'))],
+          actions: [
+            if (app.unread > 0) OutlinedButton(onPressed: app.markAllRead, child: const Text('Mark all as read')),
+            if (app.notifications.isNotEmpty)
+              OutlinedButton.icon(
+                key: const ValueKey('clear-notifs'),
+                onPressed: () async {
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (c) => AlertDialog(
+                      title: const Text('Clear all notifications?'),
+                      content: const Text('They go from this list on all your computers. Your samples and work are not touched.'),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+                        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Clear')),
+                      ],
+                    ),
+                  );
+                  if (ok == true) await app.clearNotifications();
+                },
+                icon: const Icon(Icons.clear_all, size: 18),
+                label: const Text('Clear'),
+              ),
+          ],
         ),
         gap(16),
         Container(
