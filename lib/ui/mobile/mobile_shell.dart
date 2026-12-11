@@ -3,7 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/app_state.dart';
 import '../../core/db.dart';
 import '../../core/models.dart';
-import '../it/it_unlock.dart';
+import '../edition.dart';
 import '../scope.dart';
 import '../shell.dart';
 import '../theme.dart';
@@ -54,7 +54,7 @@ class _MobileShellState extends State<MobileShell> {
     _lastTap = now;
     if (_taps >= 7) {
       _taps = 0;
-      openItUnlock(context);
+      itTools?.openConsole(context);
     }
   }
 

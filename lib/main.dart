@@ -5,12 +5,16 @@ import 'core/app_state.dart';
 import 'core/db.dart';
 import 'ui/mobile/mobile_shell.dart';
 import 'ui/mobile/onboarding.dart';
+import 'ui/edition.dart';
 import 'ui/scope.dart';
 import 'ui/setup/setup.dart';
 import 'ui/shell.dart';
 import 'ui/theme.dart';
 
-Future<void> main() async {
+/// The everyday ChemTrace app: no lab setup and no IT console in it.
+Future<void> main() => runChemTrace();
+
+Future<void> runChemTrace() async {
   WidgetsFlutterBinding.ensureInitialized();
   final db = await AppDb.open();
   final app = AppState(db);
@@ -34,7 +38,7 @@ class ChemTraceApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return AppScope(
       state: app,
-      child: MaterialApp(title: 'ChemTrace', debugShowCheckedModeBanner: false, theme: buildTheme(), scaffoldMessengerKey: app.messenger, home: const _Root()),
+      child: MaterialApp(title: appTitle, debugShowCheckedModeBanner: false, theme: buildTheme(), scaffoldMessengerKey: app.messenger, home: const _Root()),
     );
   }
 }

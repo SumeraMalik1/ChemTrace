@@ -5,7 +5,7 @@ import '../core/config.dart';
 import '../core/app_state.dart';
 import '../core/db.dart';
 import '../core/models.dart';
-import 'it/it_unlock.dart';
+import 'edition.dart';
 import 'scope.dart';
 import 'screens/admin.dart';
 import 'screens/docs.dart';
@@ -99,7 +99,7 @@ class _ShellState extends State<Shell> {
     _lastTap = now;
     if (_taps >= 7) {
       _taps = 0;
-      openItUnlock(context);
+      itTools?.openConsole(context);
     }
   }
 
@@ -107,7 +107,7 @@ class _ShellState extends State<Shell> {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.f12, control: true, shift: true): () => openItUnlock(context)},
+      bindings: {if (isItApp) const SingleActivator(LogicalKeyboardKey.f12, control: true, shift: true): () => itTools?.openConsole(context)},
       child: Focus(
         autofocus: true,
         child: Scaffold(
@@ -172,9 +172,9 @@ class _TopBar extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'ChemTrace',
-                  style: TextStyle(color: C.bg, fontSize: 18, fontWeight: FontWeight.w700),
+                Text(
+                  appTitle,
+                  style: const TextStyle(color: C.bg, fontSize: 18, fontWeight: FontWeight.w700),
                 ),
                 Text(
                   BuildConfig.tagline,
@@ -184,6 +184,20 @@ class _TopBar extends StatelessWidget {
               ],
             ),
           ),
+          if (isItApp) ...[
+            _HeaderButton(
+              key: const ValueKey('it-console'),
+              onTap: () => itTools?.openConsole(context),
+              child: const Row(
+                children: [
+                  Icon(Icons.shield_outlined, size: 16, color: Color(0xFFDCE3E0)),
+                  SizedBox(width: 8),
+                  Text('IT console', style: TextStyle(color: Color(0xFFDCE3E0), fontSize: 12)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
           _HeaderButton(
             onTap: app.syncing ? null : () => app.syncNow(),
             child: Row(
@@ -285,7 +299,7 @@ class _TopBar extends StatelessWidget {
 }
 
 class _HeaderButton extends StatelessWidget {
-  const _HeaderButton({required this.child, this.onTap, this.square = false});
+  const _HeaderButton({super.key, required this.child, this.onTap, this.square = false});
   final Widget child;
   final VoidCallback? onTap;
   final bool square;

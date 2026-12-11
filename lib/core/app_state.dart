@@ -557,6 +557,7 @@ class AppState extends ChangeNotifier {
     required String itCode,
   }) async {
     return guard(() async {
+      if (sync.connected) throw StateError('This computer is already connected to a lab, so ChemTrace won’t set up another one.');
       String folderId;
       var folderName = existingFolderName ?? BuildConfig.defaultFolderName;
       if (existingFolderId == null) {
