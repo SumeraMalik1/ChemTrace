@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/app_state.dart';
 import '../../core/db.dart';
 import '../scope.dart';
+import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -87,7 +88,7 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            chip,
+            Flexible(child: chip),
           ],
         ),
       ),
@@ -144,7 +145,8 @@ class HomeScreen extends StatelessWidget {
       quick = [
         ('send', 'Send samples to labs', 'inbox', true),
         ('upload', 'Upload lab results', 'labs', false),
-        ('message', 'Ask a scholar for an update', 'board', false),
+        ('plus', 'Submit my own sample', 'submit', false),
+        ('file', 'Start my own article', 'docs', false),
       ];
       feedTitle = 'Needs attention';
       feedSub = 'Waiting to be sent, or still at a laboratory';
@@ -187,7 +189,7 @@ class HomeScreen extends StatelessWidget {
       final st = app.statuses.toList()..sort((a, b) => b.i('at').compareTo(a.i('at')));
       feed = [
         for (final s in st.take(7))
-          feedRow(app.nameOf(s.id).split(' ').first, short(s.s('text'), 60), ago(s.i('at')), const Pill('Status', Tone.grey), onTap: () => app.go('board')),
+          feedRow(app.nameOf(s.id).split(' ').first, short(plain(s.s('text')), 60), ago(s.i('at')), const Pill('Status', Tone.grey), onTap: () => app.go('board')),
       ];
       sideTitle = 'Samples at each laboratory';
     }
@@ -323,7 +325,9 @@ class _RequestCardState extends State<_RequestCard> {
                 children: [
                   Icon(glyph('message'), color: Tone.orange.fg, size: 22),
                   const SizedBox(width: 10),
-                  Text('$from asks for an update', style: h2.copyWith(color: Tone.orange.fg)),
+                  Flexible(
+                    child: Text('$from asks for an update', style: h2.copyWith(color: Tone.orange.fg)),
+                  ),
                 ],
               ),
               Pill('Waiting for you · asked ${day(q.i('at'))}', Tone.orange),
@@ -342,11 +346,7 @@ class _RequestCardState extends State<_RequestCard> {
           gap(6),
           Text('“${q.s('question').isEmpty ? 'Please share where this work stands.' : q.s('question')}”', style: const TextStyle(color: C.muted)),
           gap(10),
-          TextField(
-            controller: _text,
-            maxLines: 2,
-            decoration: const InputDecoration(hintText: 'Where is this work now? e.g. Figures done, writing discussion'),
-          ),
+          FormatField(controller: _text, rich: true, maxLines: 2, hintText: 'Where is this work now? e.g. Figures done, writing discussion'),
           gap(10),
           Align(
             alignment: Alignment.centerRight,
@@ -391,7 +391,7 @@ class _MyStatusState extends State<_MyStatus> {
                 children: [
                   Icon(Icons.chat_bubble_outline, color: C.teal, size: 22),
                   SizedBox(width: 10),
-                  Text('My current work status', style: h2),
+                  Flexible(child: Text('My current work status', style: h2)),
                 ],
               ),
               Text('Seen by your mentor and supervisor${st == null ? '' : ' · updated ${ago(st.i('at'))}'}', style: tiny),
@@ -406,7 +406,7 @@ class _MyStatusState extends State<_MyStatus> {
               children: [
                 ConstrainedBox(
                   constraints: const BoxConstraints(minWidth: 300, maxWidth: 800),
-                  child: Text(st == null ? 'You have not shared a status yet.' : '“${st.s('text')}”', style: const TextStyle(fontSize: 15, height: 1.5)),
+                  child: FText(st == null ? 'You have not shared a status yet.' : '“${st.s('text')}”', style: const TextStyle(fontSize: 15, height: 1.5)),
                 ),
                 OutlinedButton.icon(
                   onPressed: () => setState(() {
@@ -425,12 +425,7 @@ class _MyStatusState extends State<_MyStatus> {
                 children: [
                   Field(
                     'What are you working on now?',
-                    child: TextField(
-                      controller: _text,
-                      maxLines: 2,
-                      autofocus: true,
-                      decoration: const InputDecoration(hintText: 'e.g. Writing results chapter, waiting for XPS from Korea'),
-                    ),
+                    child: FormatField(controller: _text, rich: true, maxLines: 2, autofocus: true, hintText: 'e.g. Writing results chapter, waiting for XPS from Korea'),
                   ),
                   gap(10),
                   Row(
@@ -468,7 +463,29 @@ class NotificationsScreen extends StatelessWidget {
       children: [
         ScreenTitle(
           'Notifications',
-          actions: [if (app.unread > 0) OutlinedButton(onPressed: app.markAllRead, child: const Text('Mark all as read'))],
+          actions: [
+            if (app.unread > 0) OutlinedButton(onPressed: app.markAllRead, child: const Text('Mark all as read')),
+            if (app.notifications.isNotEmpty)
+              OutlinedButton.icon(
+                key: const ValueKey('clear-notifs'),
+                onPressed: () async {
+                  final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (c) => AlertDialog(
+                      title: const Text('Clear all notifications?'),
+                      content: const Text('They go from this list on all your computers. Your samples and work are not touched.'),
+                      actions: [
+                        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+                        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Clear')),
+                      ],
+                    ),
+                  );
+                  if (ok == true) await app.clearNotifications();
+                },
+                icon: const Icon(Icons.clear_all, size: 18),
+                label: const Text('Clear'),
+              ),
+          ],
         ),
         gap(16),
         Container(

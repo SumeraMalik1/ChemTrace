@@ -4,6 +4,7 @@ import '../../core/app_state.dart';
 import '../../core/db.dart';
 import '../../core/models.dart';
 import '../scope.dart';
+import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
@@ -55,7 +56,7 @@ class _DocsScreenState extends State<DocsScreen> {
         ScreenTitle(
           title,
           actions: [
-            if (app.isStudent && !_starting)
+            if (app.ownsWork && !_starting)
               FilledButton.icon(
                 onPressed: () => setState(() => _starting = true),
                 icon: const Icon(Icons.add, size: 18),
@@ -74,7 +75,7 @@ class _DocsScreenState extends State<DocsScreen> {
                 children: [
                   const Text('Start a new thesis or article', style: h2),
                   gap(14),
-                  Field('Working title', child: TextField(controller: _title, autofocus: true)),
+                  Field('Working title', child: FormatField(controller: _title, autofocus: true)),
                   gap(14),
                   Wrap(
                     spacing: 16,
@@ -179,7 +180,7 @@ class _DocsScreenState extends State<DocsScreen> {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    Pill(statusLabel(d), docTone(d.s('status'))),
+                    Flexible(child: Pill(statusLabel(d), docTone(d.s('status')))),
                   ],
                 ),
               ),
@@ -220,7 +221,7 @@ class _DocDetailState extends State<DocDetail> {
     final app = AppScope.of(context);
     final d = app.doc(app.current);
     if (d == null) return const Empty('This thesis or article is no longer here.');
-    final mine = app.isStudent && d.s('owner_id') == app.me?.id;
+    final mine = d.s('owner_id') == app.me?.id;
     final versions = versionsOf(d);
     final sampleIds = d.list('sample_ids_json').cast<String>();
     final excluded = d.list('excluded_json').cast<String>().toSet();
@@ -251,7 +252,7 @@ class _DocDetailState extends State<DocDetail> {
         ),
         const SizedBox(width: 10),
         Expanded(child: Text(title, style: h2)),
-        ?trailing,
+        if (trailing != null) Flexible(child: trailing),
       ],
     );
 
@@ -309,6 +310,22 @@ class _DocDetailState extends State<DocDetail> {
                 name: '${versions[i]['n']}',
                 sub: 'v${i + 1} · ${day((versions[i]['at'] as num?)?.toInt() ?? 0)}',
                 onOpen: () => app.openFile(versions[i]),
+                trailing: [
+                  if (app.isAdmin)
+                    IconButton(
+                      tooltip: 'Delete this older version',
+                      icon: const Icon(Icons.delete_outline, size: 20, color: C.red),
+                      onPressed: () async {
+                        final ok = await _confirm(
+                          context,
+                          'Delete ${versions[i]['n']}?',
+                          'Version ${i + 1} is removed for good, from every computer and from the lab Drive. The newer versions stay.',
+                          'Delete',
+                        );
+                        if (ok) await app.deleteOldVersion(d, i);
+                      },
+                    ),
+                ],
               ),
         ],
       ),
@@ -385,16 +402,19 @@ class _DocDetailState extends State<DocDetail> {
                                     child: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: [
-                                        Text(
-                                          ready ? '${on ? '✓ ' : ''}${t.s('tech')}' : '${t.s('tech')} · not back yet',
-                                          style: TextStyle(
-                                            fontSize: 13,
-                                            color: !ready
-                                                ? C.faint
-                                                : on
-                                                ? Tone.green.fg
-                                                : C.ink2,
-                                            fontWeight: on ? FontWeight.w700 : FontWeight.w400,
+                                        Flexible(
+                                          child: Text(
+                                            ready ? '${on ? '✓ ' : ''}${t.s('tech')}' : '${t.s('tech')} · not back yet',
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontSize: 13,
+                                              color: !ready
+                                                  ? C.faint
+                                                  : on
+                                                  ? Tone.green.fg
+                                                  : C.ink2,
+                                              fontWeight: on ? FontWeight.w700 : FontWeight.w400,
+                                            ),
                                           ),
                                         ),
                                       ],
@@ -451,11 +471,7 @@ class _DocDetailState extends State<DocDetail> {
                     style: TextStyle(color: Tone.orange.fg, fontWeight: FontWeight.w600),
                   ),
                   gap(8),
-                  TextField(
-                    controller: _reply,
-                    maxLines: 2,
-                    decoration: const InputDecoration(hintText: 'Your update'),
-                  ),
+                  FormatField(controller: _reply, rich: true, maxLines: 2, hintText: 'Your update'),
                   gap(8),
                   Align(
                     alignment: Alignment.centerRight,
@@ -569,10 +585,10 @@ class _DocDetailState extends State<DocDetail> {
                           children: [
                             Pill('${h['text']}', docTone('${h['text']}'), small: true),
                             const SizedBox(width: 8),
-                            Text(day((h['at'] as num?)?.toInt() ?? 0), style: tiny),
+                            Flexible(child: Text(day((h['at'] as num?)?.toInt() ?? 0), style: tiny)),
                           ],
                         ),
-                        if ('${h['note'] ?? ''}'.isNotEmpty) Text('${h['note']}', style: small),
+                        if ('${h['note'] ?? ''}'.isNotEmpty) FText('${h['note']}', style: small),
                       ],
                     ),
                   ),
@@ -591,7 +607,7 @@ class _DocDetailState extends State<DocDetail> {
                     Pill(q.b('answered') ? 'Answered' : 'Waiting', q.b('answered') ? Tone.green : Tone.orange, small: true),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(
+                      child: FText(
                         q.b('answered')
                             ? '“${q.s('reply')}” · replied ${day(q.i('replied_at'))}'
                             : '${app.nameOf(q.s('from_id'))} asked ${day(q.i('at'))}${q.s('question').isEmpty ? '' : ': “${q.s('question')}”'}',
@@ -630,7 +646,7 @@ class _DocDetailState extends State<DocDetail> {
             ][rev],
             style: small,
           ),
-          if (rev == 3 && d.s('review_note').isNotEmpty) ...[gap(6), Text('“${d.s('review_note')}”', style: const TextStyle(fontSize: 13))],
+          if (rev == 3 && d.s('review_note').isNotEmpty) ...[gap(6), FText('“${d.s('review_note')}”', style: const TextStyle(fontSize: 13))],
           if (rev == 3 && d.fileRef('review_file_json') != null)
             FileRow(name: '${d.fileRef('review_file_json')!['n']}', onOpen: () => app.openFile(d.fileRef('review_file_json')!)),
           if (mine && (rev == 0 || rev == 3)) ...[
@@ -686,7 +702,16 @@ class _DocDetailState extends State<DocDetail> {
           d.s('title'),
           sub: '$owner · ${d.s('kind')}',
           actions: [
-            if (!app.isStudent && !_asking)
+            if (mine || app.isAdmin)
+              OutlinedButton.icon(
+                onPressed: () async {
+                  final t = await _askTitle(context, d.s('title'));
+                  if (t != null) await app.renameDoc(d, t);
+                },
+                icon: const Icon(Icons.edit_outlined, size: 18),
+                label: const Text('Change title'),
+              ),
+            if (!app.isStudent && !mine && !_asking)
               OutlinedButton.icon(
                 onPressed: () => setState(() => _asking = true),
                 icon: const Icon(Icons.chat_bubble_outline, size: 18),
@@ -747,4 +772,37 @@ class _DocDetailState extends State<DocDetail> {
       ],
     );
   }
+}
+
+Future<bool> _confirm(BuildContext context, String title, String body, String action) async {
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(title),
+      content: Text(body),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+        FilledButton(style: FilledButton.styleFrom(backgroundColor: C.red), onPressed: () => Navigator.pop(c, true), child: Text(action)),
+      ],
+    ),
+  );
+  return ok == true;
+}
+
+Future<String?> _askTitle(BuildContext context, String current) {
+  final ctl = TextEditingController(text: current);
+  return showDialog<String>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: const Text('Change title'),
+      content: SizedBox(
+        width: 520,
+        child: FormatField(controller: ctl, autofocus: true, maxLines: 3, minLines: 1, hintText: 'Title of the thesis or article'),
+      ),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(c, ctl.text), child: const Text('Save')),
+      ],
+    ),
+  );
 }

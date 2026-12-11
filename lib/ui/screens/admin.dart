@@ -4,6 +4,7 @@ import '../../core/app_state.dart';
 import '../../core/db.dart';
 import '../../core/models.dart';
 import '../scope.dart';
+import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'docs.dart';
@@ -73,10 +74,13 @@ class _ReviewsScreenState extends State<ReviewsScreen> {
                       children: [
                         Field(
                           'Comments for ${app.nameOf(d.s('owner_id')).split(' ').first}',
-                          child: TextField(controller: _comments.putIfAbsent(d.id, TextEditingController.new), maxLines: 4),
+                          child: FormatField(controller: _comments.putIfAbsent(d.id, TextEditingController.new), rich: true, maxLines: 4),
                         ),
                         gap(10),
-                        Row(
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          spacing: 10,
+                          runSpacing: 10,
                           children: [
                             if (_marked[d.id] == null)
                               OutlinedButton.icon(
@@ -88,13 +92,13 @@ class _ReviewsScreenState extends State<ReviewsScreen> {
                                 label: const Text('Attach marked file'),
                               )
                             else
-                              Expanded(
+                              SizedBox(
+                                width: 300,
                                 child: FileRow(
                                   name: _marked[d.id]!.name,
                                   trailing: [IconButton(onPressed: () => setState(() => _marked.remove(d.id)), icon: const Icon(Icons.close, size: 16))],
                                 ),
                               ),
-                            const Spacer(),
                             FilledButton.icon(
                               onPressed: () => app.sendReview(d, _comments[d.id]?.text ?? '', _marked[d.id]),
                               icon: const Icon(Icons.send_outlined, size: 18),
@@ -202,13 +206,13 @@ class _BoardScreenState extends State<BoardScreen> {
           sub: 'What each scholar last said they are working on. Need news on one article, thesis or sample? Press Ask for a status update on their card.',
         ),
         gap(16),
-        if (app.scholars.isEmpty)
+        if (app.boardPeople.isEmpty)
           const Panel(child: Empty('No scholars yet. Invite them from Users and roles, or IT Support gives them a role after they sign in.')),
         AutoGrid(
           minWidth: 360,
           gap: 16,
           children: [
-            for (final u in app.scholars)
+            for (final u in app.boardPeople)
               () {
                 final st = app.statusOf(u.id);
                 final age = st == null ? 999 : daysSince(st.i('at'));
@@ -231,11 +235,11 @@ class _BoardScreenState extends State<BoardScreen> {
                               ],
                             ),
                           ),
-                          Pill(st == null ? 'No status yet' : 'Updated ${ago(st.i('at'))}', age > 14 ? Tone.grey : Tone.teal),
+                          Flexible(child: Pill(st == null ? 'No status yet' : 'Updated ${ago(st.i('at'))}', age > 14 ? Tone.grey : Tone.teal)),
                         ],
                       ),
                       gap(10),
-                      Text(st == null ? 'Has not shared a status yet.' : '“${st.s('text')}”', style: const TextStyle(fontSize: 14, height: 1.5)),
+                      FText(st == null ? 'Has not shared a status yet.' : '“${st.s('text')}”', style: const TextStyle(fontSize: 14, height: 1.5)),
                       gap(6),
                       Text(
                         '${app.samples.where((s) => s.s('owner_id') == u.id).length} sample batches · ${app.docs.where((d) => d.s('owner_id') == u.id).length} documents',
@@ -250,7 +254,7 @@ class _BoardScreenState extends State<BoardScreen> {
                               Pill(q.b('answered') ? 'Answered' : 'Waiting', q.b('answered') ? Tone.green : Tone.orange, small: true),
                               const SizedBox(width: 8),
                               Expanded(
-                                child: Text(
+                                child: FText(
                                   '${q.s('item')}: ${q.b('answered') ? '“${q.s('reply')}”' : 'asked ${day(q.i('at'))}'}',
                                   style: tiny,
                                   maxLines: 2,

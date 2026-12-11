@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/app_state.dart';
 import '../../core/db.dart';
 import '../scope.dart';
+import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'home.dart' show short, samplesIn;
@@ -75,7 +76,7 @@ class _InboxScreenState extends State<InboxScreen> {
                     ),
                   ],
                 ),
-                if (s.s('notes').isNotEmpty) ...[gap(8), Text('Notes: ${s.s('notes')}', style: small)],
+                if (s.s('notes').isNotEmpty) ...[gap(8), FText('Notes: ${s.s('notes')}', style: small)],
                 () {
                   final gone = app.testsOf(s.id).where((t) => t.i('stage') > 0).toList();
                   if (gone.isEmpty) return const SizedBox.shrink();
@@ -96,9 +97,9 @@ class _InboxScreenState extends State<InboxScreen> {
                     decoration: const BoxDecoration(
                       border: Border(top: BorderSide(color: C.line2)),
                     ),
-                    child: Row(
-                      children: [
-                        SizedBox(
+                    child: LayoutBuilder(
+                      builder: (context, box) {
+                        final title = SizedBox(
                           width: 150,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -122,19 +123,43 @@ class _InboxScreenState extends State<InboxScreen> {
                                 ),
                             ],
                           ),
-                        ),
-                        Expanded(child: Text(_codesText(t, s), style: small)),
-                        if (labs.isNotEmpty) ...[
-                          Select<String>(
-                            width: 240,
-                            value: _lab[t.id] ?? labs.first,
-                            items: [for (final l in labs) (l, l)],
-                            onChanged: (v) => setState(() => _lab[t.id] = v ?? labs.first),
-                          ),
-                          const SizedBox(width: 10),
-                          OutlinedButton(onPressed: () => app.sendTest(t, _lab[t.id] ?? labs.first), child: const Text('Send now')),
-                        ],
-                      ],
+                        );
+                        final labPick = labs.isEmpty
+                            ? null
+                            : Select<String>(
+                                width: box.maxWidth < 560 ? null : 240,
+                                value: _lab[t.id] ?? labs.first,
+                                items: [for (final l in labs) (l, l)],
+                                onChanged: (v) => setState(() => _lab[t.id] = v ?? labs.first),
+                              );
+                        final send = OutlinedButton(onPressed: () => app.sendTest(t, _lab[t.id] ?? labs.first), child: const Text('Send now'));
+                        if (box.maxWidth < 560) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              title,
+                              Text(_codesText(t, s), style: small),
+                              if (labPick != null) ...[
+                                gap(8),
+                                Row(
+                                  children: [
+                                    Expanded(child: labPick),
+                                    const SizedBox(width: 10),
+                                    send,
+                                  ],
+                                ),
+                              ],
+                            ],
+                          );
+                        }
+                        return Row(
+                          children: [
+                            title,
+                            Expanded(child: Text(_codesText(t, s), style: small)),
+                            if (labPick != null) ...[labPick, const SizedBox(width: 10), send],
+                          ],
+                        );
+                      },
                     ),
                   ),
               ],
@@ -401,7 +426,7 @@ class _CatalogScreenState extends State<CatalogScreen> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Text(c.s('name'), style: const TextStyle(fontSize: 13)),
+                        Flexible(child: Text(c.s('name'), style: const TextStyle(fontSize: 13))),
                         if (canEdit)
                           TextButton(
                             style: TextButton.styleFrom(foregroundColor: C.tealText, minimumSize: const Size(0, 32)),

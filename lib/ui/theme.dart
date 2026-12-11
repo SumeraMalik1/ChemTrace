@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 /// Colours from the approved ChemTrace design.
@@ -50,7 +52,7 @@ ThemeData buildTheme() {
     useMaterial3: true,
     colorScheme: ColorScheme.fromSeed(seedColor: C.teal, primary: C.teal, surface: Colors.white),
     scaffoldBackgroundColor: C.bg,
-    fontFamily: 'Segoe UI',
+    fontFamily: Platform.isWindows ? 'Segoe UI' : null,
   );
   OutlineInputBorder border(Color c, [double w = 1]) => OutlineInputBorder(
     borderRadius: BorderRadius.circular(10),
@@ -97,12 +99,12 @@ ThemeData buildTheme() {
         textStyle: const TextStyle(fontFamily: 'Segoe UI', fontWeight: FontWeight.w600, fontSize: 14),
       ),
     ),
-    snackBarTheme: const SnackBarThemeData(
+    snackBarTheme: SnackBarThemeData(
       behavior: SnackBarBehavior.floating,
       backgroundColor: C.ink,
-      contentTextStyle: TextStyle(color: Colors.white, fontSize: 14),
-      actionTextColor: Color(0xFF9FE3D6),
-      width: 560,
+      contentTextStyle: const TextStyle(color: Colors.white, fontSize: 14),
+      actionTextColor: const Color(0xFF9FE3D6),
+      width: Platform.isAndroid ? null : 560,
     ),
     dividerColor: C.line2,
     tooltipTheme: const TooltipThemeData(waitDuration: Duration(milliseconds: 400)),

@@ -1,4 +1,4 @@
-# Builds the ChemTrace Windows installer.
+# Builds the two Windows installers: ChemTrace (everyone) and ChemTrace IT.
 # Runs only when started by hand: GitHub › Actions › "Build Windows app" › Run workflow.
 # The installer appears under "Artifacts" at the bottom of the finished run.
 name: Build Windows app
@@ -58,31 +58,52 @@ jobs:
 
       - run: flutter pub get
 
-      - name: Build ChemTrace.exe
+      # Two separate apps. ChemTrace (for everyone) is built from lib/main.dart
+      # and has no lab setup or IT console in it. ChemTrace IT is built from
+      # lib/main_it.dart.
+      - name: Build ChemTrace and its installer
         shell: pwsh
         env:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
-          LAB_JOIN_CODE: ${{ secrets.LAB_JOIN_CODE }}
+          LAB_EMAIL: ${{ secrets.LAB_EMAIL }}
           VERSION: ${{ inputs.version }}
         run: |
-          flutter build windows --release `
+          flutter build windows --release -t lib/main.dart `
             --build-name="$env:VERSION" `
             --dart-define="GOOGLE_CLIENT_ID=$env:GOOGLE_CLIENT_ID" `
             --dart-define="GOOGLE_CLIENT_SECRET=$env:GOOGLE_CLIENT_SECRET" `
-            --dart-define="LAB_JOIN_CODE=$env:LAB_JOIN_CODE" `
+            --dart-define="LAB_EMAIL=$env:LAB_EMAIL" `
             --dart-define="APP_VERSION=$env:VERSION"
-
-      - name: Make the installer
-        shell: pwsh
-        env:
-          VERSION: ${{ inputs.version }}
-        run: |
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
           & $iscc "/DMyAppVersion=$env:VERSION" windows\installer\chemtrace.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Compress-Archive -Path build\windows\x64\runner\Release\* -DestinationPath "dist\ChemTrace-$env:VERSION-portable.zip"
+
+      - name: Build ChemTrace IT and its installer
+        shell: pwsh
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          LAB_EMAIL: ${{ secrets.LAB_EMAIL }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          # The window title says which app this is.
+          (Get-Content windows\runner\main.cpp -Raw).Replace('L"ChemTrace"', 'L"ChemTrace IT"') | Set-Content windows\runner\main.cpp
+          (Get-Content windows\runner\Runner.rc -Raw).Replace('"FileDescription", "ChemTrace"', '"FileDescription", "ChemTrace IT"') | Set-Content windows\runner\Runner.rc
+          flutter build windows --release -t lib/main_it.dart `
+            --build-name="$env:VERSION" `
+            --dart-define="GOOGLE_CLIENT_ID=$env:GOOGLE_CLIENT_ID" `
+            --dart-define="GOOGLE_CLIENT_SECRET=$env:GOOGLE_CLIENT_SECRET" `
+            --dart-define="LAB_EMAIL=$env:LAB_EMAIL" `
+            --dart-define="APP_VERSION=$env:VERSION"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force build\it | Out-Null
+          Copy-Item -Recurse -Force build\windows\x64\runner\Release\* build\it\
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc "/DMyAppVersion=$env:VERSION" "/DItApp" windows\installer\chemtrace.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem dist
 
       - uses: actions/upload-artifact@v7

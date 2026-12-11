@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/app_state.dart';
 import '../../core/db.dart';
 import '../scope.dart';
+import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'home.dart' show short;
@@ -89,10 +90,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
                 children: [
                   Field(
                     'Sample name or formula',
-                    child: TextField(
-                      controller: _compound,
-                      decoration: const InputDecoration(hintText: 'e.g. 5% Na doped Co3O4'),
-                    ),
+                    child: FormatField(controller: _compound, hintText: 'e.g. 5% Na doped Co₃O₄'),
                   ),
                   gap(18),
                   Wrap(
@@ -120,10 +118,7 @@ class _SubmitScreenState extends State<SubmitScreen> {
                           child: FadeUp(
                             child: Field(
                               'Title of the new one',
-                              child: TextField(
-                                controller: _newTitle,
-                                decoration: const InputDecoration(hintText: 'e.g. Na-doped Co3O4 for supercapacitors'),
-                              ),
+                              child: FormatField(controller: _newTitle, hintText: 'e.g. Na-doped Co₃O₄ for supercapacitors'),
                             ),
                           ),
                         ),
@@ -253,14 +248,15 @@ class _SubmitScreenState extends State<SubmitScreen> {
                   Field(
                     'Notes for the mentor',
                     hint: 'Optional',
-                    child: TextField(controller: _notes, maxLines: 2),
+                    child: FormatField(controller: _notes, rich: true, maxLines: 2),
                   ),
                   gap(18),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
+                  Wrap(
+                    alignment: WrapAlignment.end,
+                    spacing: 10,
+                    runSpacing: 8,
                     children: [
                       TextButton(onPressed: () => app.go('home'), child: const Text('Cancel')),
-                      const SizedBox(width: 10),
                       FilledButton.icon(
                         onPressed: _busy ? null : () => _submit(app),
                         icon: _busy

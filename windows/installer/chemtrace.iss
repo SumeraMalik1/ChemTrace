@@ -4,19 +4,33 @@
 #ifndef MyAppVersion
   #define MyAppVersion "1.0.0"
 #endif
-#define MyAppName "ChemTrace"
+; Two installers come from this script:
+;   ChemTrace     (the default): everyday app, no lab setup, no IT console.
+;   ChemTrace IT  (/DItApp): adds the lab setup and the IT console.
+; They install side by side and use the same data on a computer.
+#ifdef ItApp
+  #define MyAppName "ChemTrace IT"
+  #define MyAppId "{{0E2F7B61-8C44-4B7E-A1D2-5C3E9F4B2D17}"
+  #define MyOutName "ChemTrace-IT-Setup"
+  #define MySource "..\..\build\it\*"
+#else
+  #define MyAppName "ChemTrace"
+  #define MyAppId "{{6B0C2E4A-3F57-4F0E-9E59-6E2B1C7D9A31}"
+  #define MyOutName "ChemTrace-Setup"
+  #define MySource "..\..\build\windows\x64\runner\Release\*"
+#endif
 #define MyAppExe "chemtrace.exe"
 
 [Setup]
-AppId={{6B0C2E4A-3F57-4F0E-9E59-6E2B1C7D9A31}
+AppId={#MyAppId}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
-AppPublisher=Dr Farooq Warsi Physical Lab, GSCWU
-DefaultDirName={autopf}\ChemTrace
-DefaultGroupName=ChemTrace
+AppPublisher=ChemTrace
+DefaultDirName={autopf}\{#MyAppName}
+DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
 OutputDir=..\..\dist
-OutputBaseFilename=ChemTrace-Setup-{#MyAppVersion}
+OutputBaseFilename={#MyOutName}-{#MyAppVersion}
 SetupIconFile=..\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExe}
 Compression=lzma2
@@ -32,11 +46,11 @@ PrivilegesRequiredOverridesAllowed=dialog
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Shortcuts:"
 
 [Files]
-Source: "..\..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#MySource}"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\ChemTrace"; Filename: "{app}\{#MyAppExe}"
-Name: "{autodesktop}\ChemTrace"; Filename: "{app}\{#MyAppExe}"; Tasks: desktopicon
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"
+Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExe}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExe}"; Description: "Open ChemTrace now"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExe}"; Description: "Open {#MyAppName} now"; Flags: nowait postinstall skipifsilent

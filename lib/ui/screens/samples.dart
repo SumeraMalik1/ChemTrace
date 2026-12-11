@@ -4,6 +4,7 @@ import '../../core/app_state.dart';
 import '../../core/db.dart';
 import '../../core/models.dart';
 import '../scope.dart';
+import '../format.dart';
 import '../theme.dart';
 import '../widgets.dart';
 import 'home.dart' show samplesIn;
@@ -189,7 +190,7 @@ class SampleDetail extends StatelessWidget {
             ),
           ),
         ],
-        if (s.s('notes').isNotEmpty) ...[gap(6), Text('Notes: ${s.s('notes')}', style: small)],
+        if (s.s('notes').isNotEmpty) ...[gap(6), FText('Notes: ${s.s('notes')}', style: small)],
         gap(16),
         Panel(
           child: Column(

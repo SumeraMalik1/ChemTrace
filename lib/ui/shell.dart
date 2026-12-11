@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../core/config.dart';
 import '../core/app_state.dart';
 import '../core/db.dart';
 import '../core/models.dart';
-import 'it/it_unlock.dart';
+import 'edition.dart';
 import 'scope.dart';
 import 'screens/admin.dart';
 import 'screens/docs.dart';
@@ -15,7 +16,7 @@ import 'screens/submit.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
-const _tips = {
+const kTips = {
   Role.student: {
     'home': 'This is your home. Answer any status request at the top, share what you are working on, and open new results.',
     'submit': 'Give each sample a short code and a description so you can recognise it later. Then pick the tests and say which samples go to each one.',
@@ -25,10 +26,11 @@ const _tips = {
   },
   Role.mentor: {
     'home': 'Numbers at the top are clickable. Start with Submitted samples.',
+    'submit': 'Your own samples go to Submitted samples like everyone else’s. You or another mentor sends them to a laboratory.',
     'inbox': 'Each test can go on its own. Press Send now on one test and leave the others for later, or send them all at once.',
     'labs': 'When a lab emails results, press Upload results and drop all the files in at once.',
     'samples': 'Open a sample to replace a wrong result file.',
-    'docs': 'Open any thesis or article to see its files, samples, chosen results and status.',
+    'docs': 'Open any thesis or article to see its files, samples, chosen results and status. You can also start your own research article here.',
     'plag': 'Run the check outside ChemTrace and attach the report here.',
     'board': 'Latest status from each scholar. Press Ask for a status update to ask about one piece of work.',
     'catalog': 'Tests and laboratories you add here appear straight away on the Submit form and in the laboratory list.',
@@ -60,6 +62,7 @@ List<(String, String, String)> navFor(AppState app) {
     return [
       ('home', 'Home', 'home'),
       ('inbox', 'Submitted samples', 'inbox'),
+      ('submit', 'Submit a sample', 'plus'),
       ('labs', 'At laboratories', 'lab'),
       ('samples', 'All samples', 'flask'),
       ('docs', 'Theses and articles', 'file'),
@@ -98,7 +101,7 @@ class _ShellState extends State<Shell> {
     _lastTap = now;
     if (_taps >= 7) {
       _taps = 0;
-      openItUnlock(context);
+      itTools?.openConsole(context);
     }
   }
 
@@ -106,7 +109,7 @@ class _ShellState extends State<Shell> {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.f12, control: true, shift: true): () => openItUnlock(context)},
+      bindings: {if (isItApp) const SingleActivator(LogicalKeyboardKey.f12, control: true, shift: true): () => itTools?.openConsole(context)},
       child: Focus(
         autofocus: true,
         child: Scaffold(
@@ -171,18 +174,32 @@ class _TopBar extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'ChemTrace',
-                  style: TextStyle(color: C.bg, fontSize: 18, fontWeight: FontWeight.w700),
+                Text(
+                  appTitle,
+                  style: const TextStyle(color: C.bg, fontSize: 18, fontWeight: FontWeight.w700),
                 ),
                 Text(
-                  app.labName,
+                  BuildConfig.tagline,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: C.headerMuted, fontSize: 12),
                 ),
               ],
             ),
           ),
+          if (isItApp) ...[
+            _HeaderButton(
+              key: const ValueKey('it-console'),
+              onTap: () => itTools?.openConsole(context),
+              child: const Row(
+                children: [
+                  Icon(Icons.shield_outlined, size: 16, color: Color(0xFFDCE3E0)),
+                  SizedBox(width: 8),
+                  Text('IT console', style: TextStyle(color: Color(0xFFDCE3E0), fontSize: 12)),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+          ],
           _HeaderButton(
             onTap: app.syncing ? null : () => app.syncNow(),
             child: Row(
@@ -284,7 +301,7 @@ class _TopBar extends StatelessWidget {
 }
 
 class _HeaderButton extends StatelessWidget {
-  const _HeaderButton({required this.child, this.onTap, this.square = false});
+  const _HeaderButton({super.key, required this.child, this.onTap, this.square = false});
   final Widget child;
   final VoidCallback? onTap;
   final bool square;
@@ -310,7 +327,7 @@ class _HeaderButton extends StatelessWidget {
   );
 }
 
-int _badge(AppState app, String id) => switch (id) {
+int navBadge(AppState app, String id) => switch (id) {
   'inbox' => app.samples.where((s) => app.testsOf(s.id).any((t) => t.i('stage') == 0)).length,
   'plag' => app.docs.where((d) => d.i('plag') == 1).length,
   'reviews' => app.docs.where((d) => d.i('rev') == 1 || d.i('rev') == 2).length,
@@ -318,7 +335,7 @@ int _badge(AppState app, String id) => switch (id) {
   _ => 0,
 };
 
-String _activeNav(String screen) => screen == 'sample'
+String activeNav(String screen) => screen == 'sample'
     ? 'samples'
     : screen == 'doc'
     ? 'docs'
@@ -330,7 +347,7 @@ class _SideNav extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final active = _activeNav(app.screen);
+    final active = activeNav(app.screen);
     final help = app.isStudent
         ? 'Submit samples, download results, upload your thesis and articles, and share your status.'
         : app.isMentor
@@ -375,12 +392,12 @@ class _SideNav extends StatelessWidget {
                                   ),
                                 ),
                               ),
-                              if (_badge(app, id) > 0)
+                              if (navBadge(app, id) > 0)
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
                                   decoration: BoxDecoration(color: C.amber, borderRadius: BorderRadius.circular(10)),
                                   child: Text(
-                                    '${_badge(app, id)}',
+                                    '${navBadge(app, id)}',
                                     style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
                                   ),
                                 ),
@@ -416,7 +433,7 @@ class _NavStrip extends StatelessWidget {
   final AppState app;
   @override
   Widget build(BuildContext context) {
-    final active = _activeNav(app.screen);
+    final active = activeNav(app.screen);
     return Container(
       color: Colors.white,
       child: ListView(
@@ -447,26 +464,9 @@ class _Content extends StatelessWidget {
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final roleKey = app.isAdmin ? Role.supervisor : app.role;
-    final tip = _tips[roleKey]?[app.screen];
+    final tip = kTips[roleKey]?[app.screen];
     final tipKey = '$roleKey:${app.screen}';
-    final screen = switch (app.screen) {
-      'home' => const HomeScreen(),
-      'submit' => const SubmitScreen(),
-      'samples' => const SamplesScreen(),
-      'sample' => const SampleDetail(),
-      'inbox' => const InboxScreen(),
-      'labs' => const AtLabsScreen(),
-      'catalog' => const CatalogScreen(),
-      'docs' => const DocsScreen(),
-      'doc' => const DocDetail(),
-      'reviews' => const ReviewsScreen(),
-      'plag' => const PlagScreen(),
-      'board' => const BoardScreen(),
-      'users' => const UsersScreen(),
-      'notifs' => const NotificationsScreen(),
-      'it' => const HomeScreen(),
-      _ => const HomeScreen(),
-    };
+    final screen = screenFor(app.screen);
     return Scrollbar(
       controller: scroll,
       child: SingleChildScrollView(
@@ -514,6 +514,26 @@ class _Content extends StatelessWidget {
     );
   }
 }
+
+/// The screen widget for a navigation id. Shared by the desktop and phone layouts.
+Widget screenFor(String screen) => switch (screen) {
+  'home' => const HomeScreen(),
+  'submit' => const SubmitScreen(),
+  'samples' => const SamplesScreen(),
+  'sample' => const SampleDetail(),
+  'inbox' => const InboxScreen(),
+  'labs' => const AtLabsScreen(),
+  'catalog' => const CatalogScreen(),
+  'docs' => const DocsScreen(),
+  'doc' => const DocDetail(),
+  'reviews' => const ReviewsScreen(),
+  'plag' => const PlagScreen(),
+  'board' => const BoardScreen(),
+  'users' => const UsersScreen(),
+  'notifs' => const NotificationsScreen(),
+  'it' => const HomeScreen(),
+  _ => const HomeScreen(),
+};
 
 /// Small helper used by several screens.
 Rec? firstWhere(Iterable<Rec> list, bool Function(Rec) test) {
