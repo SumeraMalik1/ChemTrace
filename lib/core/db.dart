@@ -148,21 +148,29 @@ class AppDb {
 
   static Future<void> _create(Database db, int version) async {
     for (final e in kSchema.entries) {
-      final cols = e.value.map((c) => '$c ${_intCols.contains(c) ? 'INTEGER' : 'TEXT'}').join(', ');
-      await db.execute(
-        'CREATE TABLE ${e.key}(id TEXT PRIMARY KEY, $cols, '
-        'updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, dirty INTEGER NOT NULL DEFAULT 0)',
-      );
+      await _createTable(db, e.key, e.value);
     }
     // Device-only data: never synced.
     await db.execute('CREATE TABLE local(key TEXT PRIMARY KEY, value TEXT)');
     await db.execute('CREATE TABLE seen_changes(file_id TEXT PRIMARY KEY, at INTEGER)');
   }
 
+  static Future<void> _createTable(Database db, String name, List<String> columns) async {
+    final cols = columns.map((c) => '$c ${_intCols.contains(c) ? 'INTEGER' : 'TEXT'}').join(', ');
+    await db.execute(
+      'CREATE TABLE IF NOT EXISTS $name(id TEXT PRIMARY KEY, $cols, '
+      'updated_at INTEGER NOT NULL, deleted INTEGER NOT NULL DEFAULT 0, dirty INTEGER NOT NULL DEFAULT 0)',
+    );
+  }
+
   /// Newer versions add columns: 2 added notifications.role.
   static Future<void> _addMissingColumns(Database db, int from, int to) async {
     for (final e in kSchema.entries) {
       final have = (await db.rawQuery('PRAGMA table_info(${e.key})')).map((r) => r['name']).toSet();
+      if (have.isEmpty) {
+        await _createTable(db, e.key, e.value);
+        continue;
+      }
       for (final c in e.value.where((c) => !have.contains(c))) {
         await db.execute('ALTER TABLE ${e.key} ADD COLUMN $c ${_intCols.contains(c) ? 'INTEGER' : 'TEXT'}');
       }

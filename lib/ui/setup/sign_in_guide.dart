@@ -172,7 +172,7 @@ class GuidePicture extends StatelessWidget {
                 children: [
                   Icon(Icons.account_circle_outlined, size: 24, color: C.muted),
                   SizedBox(width: 10),
-                  Text('Use another account', style: t),
+                  Flexible(child: Text('Use another account', style: t)),
                 ],
               ),
             ],
@@ -187,16 +187,18 @@ class GuidePicture extends StatelessWidget {
                 children: [
                   Icon(Icons.warning_amber_rounded, color: Color(0xFFD93025), size: 22),
                   SizedBox(width: 8),
-                  Text('Google hasn’t verified this app', style: TextStyle(fontSize: 15)),
+                  Flexible(child: Text('Google hasn’t verified this app', style: TextStyle(fontSize: 15))),
                 ],
               ),
               const SizedBox(height: 6),
               const Text('The app is requesting access to sensitive info in your Google Account…', style: m),
               const SizedBox(height: 12),
-              Row(
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                alignment: WrapAlignment.spaceBetween,
                 children: [
                   _ring(const Text('① Advanced', style: TextStyle(fontSize: 12, color: _blue, fontWeight: FontWeight.w600))),
-                  const Spacer(),
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                     decoration: BoxDecoration(color: _blue, borderRadius: BorderRadius.circular(4)),
@@ -226,8 +228,9 @@ class GuidePicture extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              Wrap(
+                alignment: WrapAlignment.end,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   const Text('Cancel', style: TextStyle(fontSize: 12, color: _blue)),
                   const SizedBox(width: 16),
@@ -264,7 +267,7 @@ class GuidePicture extends StatelessWidget {
                       child: const Icon(Icons.science_outlined, color: Colors.white, size: 14),
                     ),
                     const SizedBox(width: 6),
-                    const Text('ChemTrace on the taskbar', style: t),
+                    const Flexible(child: Text('ChemTrace on the taskbar', style: t)),
                   ],
                 ),
               ),

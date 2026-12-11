@@ -9,16 +9,18 @@ One Flutter codebase: the Windows app comes first; the Android app follows from 
   follow each test on its own (with mentor → at laboratory → results), download results,
   keep their thesis and article files with all versions, choose which results go into each,
   set the status, ask for a supervisor review or a plagiarism report, and answer status requests.
-- **Mentors** send tests to laboratories (one at a time or all at once), upload the results the lab
+- **Mentors** can also submit their own samples and start their own articles, like scholars; any
+  mentor can send those samples on. Mentors send tests to laboratories (one at a time or all at once), upload the results the lab
   emails back, replace a wrong file, attach plagiarism reports, keep the list of tests and labs,
   and ask scholars for updates on the status board.
 - **Admin / Supervisor** sees everything, reviews theses and articles (comments and a marked file),
   invites people and sets roles.
-- **IT Support** is hidden. Press **Ctrl+Shift+F12** or click the ChemTrace logo 7 times, then enter
+- **IT Support** uses a separate app, **ChemTrace IT**. The everyday **ChemTrace** app has no lab
+  setup and no IT console in it at all. In ChemTrace IT press **IT console** at the top, then enter
   the IT code while signed in with the lab IT Google account. 5 wrong codes lock it for 15 minutes;
   it closes after 2 minutes without use. It gives roles to people waiting, renews the lab key,
   changes the IT code, moves storage to a new Drive folder, takes and restores backups,
-  shows sync logs and devices, puts back replaced result files, and fixes records.
+  shows sync logs, devices and every notification in the lab, puts back replaced result files, and fixes records.
 
 ## How the data is stored
 
@@ -73,15 +75,16 @@ people can use it. That is fine for one lab. In the Google Auth Platform, set th
 
 ## First run (IT Support)
 
-1. Install ChemTrace and open it.
-2. On the sign-in screen press **IT: set up ChemTrace →**.
+1. Install **ChemTrace IT** and open it.
+2. On the sign-in screen press **Set up a new lab**. It warns first, and refuses on a computer that
+   is already in a lab (to start the same lab from empty, use IT console › Delete data › Reset the lab).
 3. Sign in with the lab's Google storage account, choose **ChemTrace Lab Data** (new folder),
    keep daily backups on, and choose an IT code of at least 6 digits.
 4. Share the **lab code** (IT console › Lab code and key), a short code like `5Ar8-34A8` that works
    until IT changes it. Or add people directly (IT console › Accounts, or the supervisor under Users
    and roles) with their Google email and role.
 
-Everyone else installs ChemTrace and signs in with their own Google account. Until they are added,
+Everyone else installs **ChemTrace** (not ChemTrace IT) and signs in with their own Google account. Until they are added,
 they see an "Almost there" screen where they can type the lab code. That shares a small request
 file from their own Drive with the lab storage account; a staff computer checks the code and puts
 them under **Waiting for a role**. Google says who owns the file, so nobody can ask in someone
@@ -90,6 +93,20 @@ else's name. The screen checks every 2 minutes and opens ChemTrace once they hav
 Each Google email has one record. If two computers added the same person before syncing (or an
 older version did), staff computers merge the records: work moves to one of them, and the role
 that was given wins. IT access goes with the IT email, not the role.
+
+### Text formatting
+
+Titles, sample names, notes, status updates and review comments have **x²** and **x₂** buttons.
+They use real superscript and subscript characters (CO₂, x²⁺), so they look right everywhere.
+Notes, status updates and review comments also have **B**, *I* and U; these are kept as
+`**bold**`, `*italic*` and `__underline__` marks.
+
+### Removing someone
+
+IT console › Delete data › People removes a person with their work and every notification about
+them; a join request they sent before that is ignored. For a supervisor, mentor or IT person, also
+press **Renew lab key** (IT console › Lab code and key): the old key stops working on every
+computer, and only staff still in the lab get the new one.
 
 ## Building the Windows installer
 
@@ -101,7 +118,8 @@ The build runs only when started by hand.
    - `LAB_EMAIL`: the lab storage account's Gmail. Join requests made with the lab code go to it.
 2. Open **Actions › Build Windows app › Run workflow**, type a version number and press **Run workflow**.
 3. When it finishes, open the run and download **ChemTrace-Windows-<version>** under **Artifacts**.
-   It holds `ChemTrace-Setup-<version>.exe` (the installer) and a portable zip.
+   It holds `ChemTrace-Setup-<version>.exe` for everyone and `ChemTrace-IT-Setup-<version>.exe`
+   for IT Support only. They can be installed side by side and share the data on a computer.
 
 In Google Cloud's OAuth consent screen, set the app to **In production**. While it is in Testing,
 Google signs everyone out after 7 days.
